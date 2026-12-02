@@ -82,7 +82,7 @@
     "@babel/cli": "=8.1.4",
     "@babel/core": "=8.1.4",
     "@babel/preset-env": "=8.1.4",
-    "@commitlint/cli": "=21.2.4",
+    "@commitlint/cli": "=21.3.0",
     "@commitlint/config-conventional": "=21.2.4",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^11.0.1",
