@@ -146,6 +146,14 @@ const realm = new MyCustomRealm();
 const results = evaluate(data, '$.store.book[*].title', { realm });
 ```
 
+### Function Registry and Well-Typedness
+
+Well-typedness (RFC 9535 Section 2.4.3) is validated at parse time by `ASTTranslator` (`transformers.js`), driven by a function registry (`functions` option of `parse`, `test`, `evaluate` and `ASTTranslator`; defaults to built-ins).
+
+- Functions not defined in the registry are rejected (`src/evaluate/utils/function-signature.js`; inherited members are allowed, except inherited `constructor`)
+- Built-in functions carry their signature (`fn.signature`); custom functions are checked for existence only, overridden built-ins are validated against the built-in signature
+- Function result types are checked in every position: test expressions (including `&&`/`||` operands), comparisons and function arguments
+
 ### I-Regexp Implementation (`src/evaluate/utils/i-regexp.js`)
 
 RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions. The implementation uses a hybrid approach:

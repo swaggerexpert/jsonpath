@@ -39,4 +39,10 @@ const length = (realm, value) => {
     : undefined;
 };
 
+// RFC 9535 signature of the built-in is immutable
+Object.defineProperty(length, 'signature', {
+  value: Object.freeze({ params: Object.freeze(['ValueType']), returns: 'ValueType' }),
+  enumerable: true,
+});
+
 export default length;

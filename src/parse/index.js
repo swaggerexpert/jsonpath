@@ -10,7 +10,13 @@ const grammar = new Grammar();
 
 const parse = (
   jsonPath,
-  { normalized = false, stats = false, trace = false, translator = new ASTTranslator() } = {},
+  {
+    normalized = false,
+    stats = false,
+    trace = false,
+    functions,
+    translator = new ASTTranslator({ functions }),
+  } = {},
 ) => {
   if (typeof jsonPath !== 'string') {
     throw new TypeError('JSONPath must be a string');

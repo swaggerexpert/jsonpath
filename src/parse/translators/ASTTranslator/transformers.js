@@ -5,38 +5,8 @@ import {
   decodeInteger,
   decodeJSONValue,
 } from './decoders.js';
-
-/**
- * RFC 9535 function type signatures.
- * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4
- */
-const FUNCTION_SIGNATURES = {
-  // count(NodesType) -> ValueType
-  count: {
-    params: [{ type: 'NodesType' }],
-    returns: 'ValueType',
-  },
-  // length(ValueType) -> ValueType
-  length: {
-    params: [{ type: 'ValueType' }],
-    returns: 'ValueType',
-  },
-  // value(NodesType) -> ValueType
-  value: {
-    params: [{ type: 'NodesType' }],
-    returns: 'ValueType',
-  },
-  // match(ValueType, ValueType) -> LogicalType
-  match: {
-    params: [{ type: 'ValueType' }, { type: 'ValueType' }],
-    returns: 'LogicalType',
-  },
-  // search(ValueType, ValueType) -> LogicalType
-  search: {
-    params: [{ type: 'ValueType' }, { type: 'ValueType' }],
-    returns: 'LogicalType',
-  },
-};
+import * as defaultFunctions from '../../../evaluate/functions/index.js';
+import { hasFunction, getFunctionSignature } from '../../../evaluate/utils/function-signature.js';
 
 /**
  * Check if an AST node represents a singular query.
@@ -66,151 +36,139 @@ const isSingularQueryAST = (node) => {
   return true;
 };
 
+const LOGICAL_EXPR_TYPES = ['LogicalOrExpr', 'LogicalAndExpr', 'LogicalNotExpr', 'ComparisonExpr'];
+
 /**
- * Check if argument type matches expected parameter type.
+ * Get declared result type of a function expression AST node.
+ *
+ * @returns {string | undefined} - 'LogicalType', 'ValueType', 'NodesType',
+ *   or undefined when the function declares no signature
  */
-const checkArgumentType = (argAST, expectedType, funcName) => {
-  if (expectedType === 'NodesType') {
-    // NodesType requires a filter-query (non-singular)
-    // Literals and singular queries are NOT NodesType
-    if (argAST.type === 'Literal') {
-      throw new RangeError(`Function ${funcName}() requires NodesType argument, got literal`);
-    }
-    if (argAST.type === 'TestExpr' && argAST.expression?.type === 'FilterQuery') {
-      // This is a filter query wrapped in TestExpr - valid NodesType
-      return;
-    }
-    if (argAST.type === 'FilterQuery') {
-      // Direct filter query - valid NodesType
-      return;
-    }
-    // Other types are not valid NodesType
-    throw new RangeError(`Function ${funcName}() requires NodesType argument`);
-  }
+const getDeclaredResultType = (node, functions) =>
+  getFunctionSignature(functions, node.name)?.returns;
 
-  if (expectedType === 'ValueType') {
-    // ValueType accepts: literals, singular queries, function expressions
-    if (argAST.type === 'Literal') return;
-    if (argAST.type === 'FunctionExpr') return;
+/**
+ * Assert that an expression is well-typed when used as a logical expression.
+ * Function expressions used as tests must have declared result type
+ * of LogicalType or NodesType.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.3
+ */
+const assertLogicalExpr = (rootNode, functions) => {
+  // explicit stack; long chains of logical operators produce deep trees
+  const stack = [rootNode];
 
-    // TestExpr containing FunctionExpr - valid if function returns ValueType
-    if (argAST.type === 'TestExpr' && argAST.expression?.type === 'FunctionExpr') {
-      // Function expressions that return ValueType are valid
-      // Unknown functions are allowed (they return Nothing at runtime)
-      return;
-    }
+  while (stack.length > 0) {
+    const node = stack.pop();
 
-    // TestExpr containing FilterQuery - check if singular
-    if (argAST.type === 'TestExpr' && argAST.expression?.type === 'FilterQuery') {
-      if (!isSingularQueryAST(argAST.expression)) {
-        throw new RangeError(
-          `Function ${funcName}() requires ValueType argument, got non-singular query`,
-        );
+    switch (node.type) {
+      case 'LogicalOrExpr':
+      case 'LogicalAndExpr':
+        stack.push(node.right, node.left);
+        break;
+      case 'LogicalNotExpr':
+        stack.push(node.expression);
+        break;
+      case 'TestExpr': {
+        const { expression } = node;
+        if (
+          expression.type === 'FunctionExpr' &&
+          getDeclaredResultType(expression, functions) === 'ValueType'
+        ) {
+          throw new RangeError(
+            `Function ${expression.name}() returns ValueType which cannot be used as existence test; result must be compared`,
+          );
+        }
+        break;
       }
-      return;
+      default:
+      // ComparisonExpr is validated when it is transformed
     }
-
-    // FilterQuery - check if singular
-    if (argAST.type === 'FilterQuery') {
-      if (!isSingularQueryAST(argAST)) {
-        throw new RangeError(
-          `Function ${funcName}() requires ValueType argument, got non-singular query`,
-        );
-      }
-      return;
-    }
-
-    // LogicalExpr types are not ValueType
-    throw new RangeError(`Function ${funcName}() requires ValueType argument`);
   }
 };
 
 /**
- * Get the return type of an expression AST node.
+ * Check if argument is well-typed for the declared type of the parameter.
+ * When expectedType is undefined (function declares no signature),
+ * only the argument itself is checked.
  *
- * @param {object} node - AST node
- * @returns {string | null} - 'LogicalType', 'ValueType', 'NodesType', or null for unknown
+ * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.3
  */
-const getExpressionReturnType = (node) => {
-  if (!node) return null;
+const checkArgumentType = (argAST, expectedType, funcName, functions) => {
+  // bare filter query or function expression argument is wrapped in TestExpr
+  const arg = argAST.type === 'TestExpr' ? argAST.expression : argAST;
 
-  // Function expressions return based on signature
-  if (node.type === 'FunctionExpr') {
-    const signature = FUNCTION_SIGNATURES[node.name];
-    return signature ? signature.returns : null;
+  if (LOGICAL_EXPR_TYPES.includes(arg.type)) {
+    assertLogicalExpr(arg, functions);
+    if (expectedType && expectedType !== 'LogicalType') {
+      throw new RangeError(`Function ${funcName}() requires ${expectedType} argument`);
+    }
+    return;
   }
 
-  // Literals are ValueType
-  if (node.type === 'Literal') {
-    return 'ValueType';
+  if (arg.type === 'FunctionExpr') {
+    const resultType = getDeclaredResultType(arg, functions);
+    if (!expectedType || !resultType || resultType === expectedType) return;
+    // NodesType is converted to LogicalType per RFC 9535 Section 2.4.2
+    if (expectedType === 'LogicalType' && resultType === 'NodesType') return;
+    throw new RangeError(
+      `Function ${funcName}() requires ${expectedType} argument, got ${resultType} result of function ${arg.name}()`,
+    );
   }
 
-  // Singular queries return ValueType
-  if (node.type === 'RelSingularQuery' || node.type === 'AbsSingularQuery') {
-    return 'ValueType';
+  if (arg.type === 'Literal') {
+    if (expectedType && expectedType !== 'ValueType') {
+      throw new RangeError(`Function ${funcName}() requires ${expectedType} argument, got literal`);
+    }
+    return;
   }
 
-  // Filter queries return NodesType
-  if (node.type === 'FilterQuery') {
-    return 'NodesType';
+  if (arg.type === 'FilterQuery') {
+    if (expectedType === 'ValueType' && !isSingularQueryAST(arg)) {
+      throw new RangeError(
+        `Function ${funcName}() requires ValueType argument, got non-singular query`,
+      );
+    }
   }
-
-  // Logical expressions return LogicalType
-  if (
-    node.type === 'LogicalOrExpr' ||
-    node.type === 'LogicalAndExpr' ||
-    node.type === 'LogicalNotExpr' ||
-    node.type === 'ComparisonExpr'
-  ) {
-    return 'LogicalType';
-  }
-
-  // TestExpr: depends on what it wraps
-  if (node.type === 'TestExpr') {
-    return getExpressionReturnType(node.expression);
-  }
-
-  return null;
 };
 
 /**
  * Validate function call against its type signature.
  */
-const validateFunctionCall = (funcName, argASTs) => {
-  const signature = FUNCTION_SIGNATURES[funcName];
-  if (!signature) {
-    // Unknown function - no validation (will return Nothing at runtime)
-    return;
+const validateFunctionCall = (funcName, argASTs, functions) => {
+  if (!hasFunction(functions, funcName)) {
+    throw new RangeError(`Function ${funcName}() is not defined`);
   }
 
-  // Check argument count
-  const expectedCount = signature.params.length;
-  const actualCount = argASTs.length;
+  const signature = getFunctionSignature(functions, funcName);
 
-  if (actualCount < expectedCount) {
-    throw new RangeError(
-      `Function ${funcName}() requires ${expectedCount} argument(s), got ${actualCount}`,
-    );
-  }
-  if (actualCount > expectedCount) {
-    throw new RangeError(
-      `Function ${funcName}() requires ${expectedCount} argument(s), got ${actualCount}`,
-    );
+  if (signature) {
+    const expectedCount = signature.params.length;
+    const actualCount = argASTs.length;
+
+    if (actualCount !== expectedCount) {
+      throw new RangeError(
+        `Function ${funcName}() requires ${expectedCount} argument(s), got ${actualCount}`,
+      );
+    }
   }
 
-  // Check argument types
-  for (let i = 0; i < expectedCount; i++) {
-    checkArgumentType(argASTs[i], signature.params[i].type, funcName);
-  }
+  argASTs.forEach((argAST, i) => {
+    checkArgumentType(argAST, signature?.params[i], funcName, functions);
+  });
 };
 
-export const transformCSTtoAST = (node, transformerMap, ctx = { parent: null, path: [] }) => {
+export const transformCSTtoAST = (
+  node,
+  transformerMap,
+  ctx = { parent: null, path: [], functions: defaultFunctions },
+) => {
   const transformer = transformerMap[node.type];
   if (!transformer) {
     throw new JSONPathParseError(`No transformer for CST node type: ${node.type}`);
   }
 
-  const nextCtx = { parent: node, path: [...ctx.path, node] };
+  const nextCtx = { ...ctx, parent: node, path: [...ctx.path, node] };
   return transformer(node, nextCtx);
 };
 
@@ -321,34 +279,7 @@ const transformers = {
 
     // Validate: ValueType functions cannot be used as existence tests
     // Per RFC 9535 Section 2.4.9: "Type error: ValueType not TestExpr"
-    // This only applies when the top-level expression is a TestExpr
-    // containing a function that returns ValueType
-    if (expressionAST.type === 'TestExpr') {
-      const innerType = getExpressionReturnType(expressionAST.expression);
-      if (innerType === 'ValueType') {
-        const funcName =
-          expressionAST.expression.type === 'FunctionExpr'
-            ? expressionAST.expression.name
-            : 'expression';
-        throw new RangeError(
-          `Function ${funcName}() returns ValueType which cannot be used as existence test; result must be compared`,
-        );
-      }
-    }
-    // Also check for LogicalNotExpr wrapping TestExpr (for negated existence tests)
-    if (
-      expressionAST.type === 'LogicalNotExpr' &&
-      expressionAST.expression?.type === 'TestExpr'
-    ) {
-      const innerExpr = expressionAST.expression.expression;
-      const innerType = getExpressionReturnType(innerExpr);
-      if (innerType === 'ValueType') {
-        const funcName = innerExpr.type === 'FunctionExpr' ? innerExpr.name : 'expression';
-        throw new RangeError(
-          `Function ${funcName}() returns ValueType which cannot be used as existence test; result must be compared`,
-        );
-      }
-    }
+    assertLogicalExpr(expressionAST, ctx.functions);
 
     return {
       type: 'FilterSelector',
@@ -463,22 +394,16 @@ const transformers = {
     const leftAST = transformCSTtoAST(left, transformers, ctx);
     const rightAST = transformCSTtoAST(right, transformers, ctx);
 
-    // Validate: LogicalType functions cannot be used in comparisons
+    // Validate: only ValueType functions can be used in comparisons
     // Per RFC 9535 Section 2.4.9: "Type error: no compare to LogicalType"
-    const leftType = getExpressionReturnType(leftAST);
-    const rightType = getExpressionReturnType(rightAST);
-
-    if (leftType === 'LogicalType') {
-      const funcName = leftAST.type === 'FunctionExpr' ? leftAST.name : 'expression';
-      throw new RangeError(
-        `Function ${funcName}() returns LogicalType which cannot be compared`,
-      );
-    }
-    if (rightType === 'LogicalType') {
-      const funcName = rightAST.type === 'FunctionExpr' ? rightAST.name : 'expression';
-      throw new RangeError(
-        `Function ${funcName}() returns LogicalType which cannot be compared`,
-      );
+    for (const comparableAST of [leftAST, rightAST]) {
+      if (comparableAST.type !== 'FunctionExpr') continue;
+      const resultType = getDeclaredResultType(comparableAST, ctx.functions);
+      if (resultType && resultType !== 'ValueType') {
+        throw new RangeError(
+          `Function ${comparableAST.name}() returns ${resultType} which cannot be compared`,
+        );
+      }
     }
 
     return {
@@ -575,7 +500,7 @@ const transformers = {
     const argASTs = args.map((arg) => transformCSTtoAST(arg, transformers, ctx));
 
     // Validate function call against type signature
-    validateFunctionCall(name.text, argASTs);
+    validateFunctionCall(name.text, argASTs, ctx.functions);
 
     return {
       type: 'FunctionExpr',

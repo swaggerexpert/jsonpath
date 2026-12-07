@@ -47,4 +47,10 @@ const match = (realm, value, pattern) => {
   return regex.test(strValue);
 };
 
+// RFC 9535 signature of the built-in is immutable
+Object.defineProperty(match, 'signature', {
+  value: Object.freeze({ params: Object.freeze(['ValueType', 'ValueType']), returns: 'LogicalType' }),
+  enumerable: true,
+});
+
 export default match;
