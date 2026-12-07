@@ -2,6 +2,8 @@ import { assert } from 'chai';
 
 import { parse, ASTTranslator, functions, JSONPathParseError } from '../../src/index.js';
 
+const typed = (signature) => Object.assign(() => undefined, { signature });
+
 describe('parse', function () {
   context('functions', function () {
     context('given undefined function', function () {
@@ -57,6 +59,59 @@ describe('parse', function () {
       });
     });
 
+    context('given custom function with signature', function () {
+      const registry = {
+        ...functions,
+        val: typed({ params: ['ValueType'], returns: 'ValueType' }),
+        nodes: typed({ params: ['NodesType'], returns: 'NodesType' }),
+        logical: typed({ params: ['LogicalType'], returns: 'LogicalType' }),
+      };
+      const isWellTyped = (jsonPath) => {
+        try {
+          return parse(jsonPath, { functions: registry }).result.success;
+        } catch (error) {
+          // only type errors are expected; anything else is a bug
+          if (error instanceof JSONPathParseError && error.cause instanceof RangeError) {
+            return false;
+          }
+          throw error;
+        }
+      };
+
+      specify('should check argument count', function () {
+        assert.isFalse(isWellTyped('$[?val() == 1]'));
+        assert.isFalse(isWellTyped('$[?val(@.a, @.b) == 1]'));
+      });
+
+      specify('should check ValueType result', function () {
+        assert.isTrue(isWellTyped('$[?val(@.a) == 1]'));
+        assert.isTrue(isWellTyped('$[?length(val(@.a)) == 1]'));
+        assert.isFalse(isWellTyped('$[?val(@.a)]'));
+        assert.isFalse(isWellTyped('$[?@.a || val(@.a)]'));
+        assert.isFalse(isWellTyped('$[?count(val(@.a)) == 1]'));
+      });
+
+      specify('should check NodesType result', function () {
+        assert.isTrue(isWellTyped('$[?nodes(@.*)]'));
+        assert.isTrue(isWellTyped('$[?@.a && !nodes(@.*)]'));
+        assert.isTrue(isWellTyped('$[?count(nodes(@.*)) == 1]'));
+        assert.isTrue(isWellTyped('$[?logical(nodes(@.*))]'));
+        assert.isFalse(isWellTyped('$[?nodes(@.*) == 1]'));
+        assert.isFalse(isWellTyped('$[?length(nodes(@.*)) == 1]'));
+        assert.isFalse(isWellTyped('$[?nodes(1)]'));
+      });
+
+      specify('should check LogicalType result', function () {
+        assert.isTrue(isWellTyped('$[?logical(@.a)]'));
+        assert.isTrue(isWellTyped('$[?logical(@.a == 1 && @.b)]'));
+        assert.isTrue(isWellTyped("$[?logical(match(@.a, 'a'))]"));
+        assert.isFalse(isWellTyped('$[?logical(@.a) == true]'));
+        assert.isFalse(isWellTyped('$[?logical(1)]'));
+        assert.isFalse(isWellTyped('$[?logical(val(@.a))]'));
+        assert.isFalse(isWellTyped('$[?val(logical(@.a)) == 1]'));
+      });
+    });
+
     context('given built-in function overridden without signature', function () {
       const registry = { ...functions, length: () => 1 };
 
@@ -108,6 +163,29 @@ describe('parse', function () {
             'Function registry must be an object',
           );
           assert.throws(() => new ASTTranslator({ functions: registry }), TypeError);
+        });
+      });
+    });
+
+    context('given function with invalid signature', function () {
+      [
+        {},
+        true,
+        'ValueType',
+        { returns: 'ValueType' },
+        { params: 'ValueType', returns: 'ValueType' },
+        { params: ['Value'], returns: 'ValueType' },
+        { params: Array(1), returns: 'ValueType' },
+        { params: ['ValueType'], returns: 'valuetype' },
+      ].forEach((signature) => {
+        specify(`should throw TypeError for ${JSON.stringify(signature)}`, function () {
+          const registry = { bad: typed(signature) };
+
+          assert.throws(
+            () => parse('$[?bad(@.a) == 1]', { functions: registry }),
+            TypeError,
+            'Function bad() has invalid signature',
+          );
         });
       });
     });

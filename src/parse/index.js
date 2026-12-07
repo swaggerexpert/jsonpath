@@ -5,6 +5,7 @@ import Trace from './trace/Trace.js';
 import Grammar from '../grammar.js';
 import ASTTranslator from './translators/ASTTranslator/index.js';
 import JSONPathParseError from '../errors/JSONPathParseError.js';
+import { FunctionSignatureError } from '../evaluate/utils/function-signature.js';
 
 const grammar = new Grammar();
 
@@ -39,6 +40,9 @@ const parse = (
       trace: parser.trace,
     };
   } catch (error) {
+    // Malformed function signature is a registry error, not a JSONPath error
+    if (error instanceof FunctionSignatureError) throw error;
+
     // Provide specific error message for semantic validation errors
     const message =
       error instanceof RangeError

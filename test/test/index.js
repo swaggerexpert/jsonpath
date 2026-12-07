@@ -45,6 +45,18 @@ describe('test', function () {
     });
   });
 
+  context('given function with invalid signature', function () {
+    const bad = Object.assign(() => undefined, { signature: { returns: 'ValueType' } });
+
+    specify('should return false when the function is used', function () {
+      assert.isFalse(test('$[?bad(@.a) == 1]', { functions: { bad } }));
+    });
+
+    specify('should return true when the function is not used', function () {
+      assert.isTrue(test('$.a', { functions: { bad } }));
+    });
+  });
+
   context('given valid normalized paths', function () {
     validNormalizedPaths.forEach((jsonPath) => {
       specify(jsonPath, function () {
