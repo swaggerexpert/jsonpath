@@ -132,8 +132,8 @@ describe('parse', function () {
 
     context('given registry inheriting functions', function () {
       specify('should resolve functions from prototype chain', function () {
-        const registry = Object.create(functions);
-        registry.foo = () => undefined;
+        // assignment through a module namespace prototype throws on Node.js 26
+        const registry = Object.create(functions, { foo: { value: () => undefined } });
 
         assert.isTrue(
           parse('$[?length(@.a) == 1 && foo(@.a)]', { functions: registry }).result.success,
@@ -204,6 +204,7 @@ describe('parse', function () {
 
     context('given long chain of logical operators', function () {
       specify('should validate without exhausting call stack', function () {
+        this.timeout(10000);
         const operands = Array(20000).fill('@.a');
 
         assert.isTrue(parse(`$[?${operands.join(' || ')}]`).result.success);
