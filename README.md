@@ -285,6 +285,19 @@ test('$[?length(@.*) < 3]'); // => false (non-singular query for ValueType param
 test('$[?length(@.*) < 3]', { wellTyped: false }); // => true (syntax is valid)
 ```
 
+Function expressions calling functions that are not defined are not well-typed.
+[Custom functions](#custom-functions) can be provided via the `functions` option.
+
+```js
+import { test, functions } from '@swaggerexpert/jsonpath';
+
+test('$[?min(@.numbers) == 1]'); // => false (function min() is not defined)
+test('$[?min(@.numbers) == 1]', { functions: { ...functions, min: () => undefined } }); // => true
+```
+
+The `parse` function accepts the same `functions` option. When a custom `translator` is passed to `parse`,
+provide the functions to the translator instead: `new ASTTranslator({ functions })`.
+
 #### Normalized paths
 
 The `NormalizedPath` namespace provides utilities for working with [Normalized Paths](https://www.rfc-editor.org/rfc/rfc9535#name-normalized-paths).
@@ -403,23 +416,28 @@ evaluate(value, '$.items[?match(@, "^v.*")]'); // => ['very long string']
 
 ##### Custom functions
 
-Extend or override built-in functions via the `functions` option:
+Extend or override built-in functions via the `functions` option. Every function receives
+the [evaluation realm](#evaluation-realms) as the first argument, followed by the evaluated arguments of the function expression.
+Queries are passed as nodelists (arrays of values).
 
 ```js
 import { evaluate, functions } from '@swaggerexpert/jsonpath';
 
-const customFunctions = {
-  ...functions,
-  min: (ctx, args) => {
-    const values = args[0];
-    if (!Array.isArray(values)) return undefined;
-    return Math.min(...values);
-  }
+const min = (realm, nodelist) => {
+  const [values] = nodelist;
+  if (!realm.isArray(values)) return undefined; // Nothing
+  return Math.min(...values);
 };
 
-const value = { numbers: [3, 1, 4, 1, 5] };
-evaluate(value, '$[?min($.numbers) == 1]', { functions: customFunctions });
+const value = [{ numbers: [3, 1, 4] }, { numbers: [5, 9] }];
+evaluate(value, '$[?min(@.numbers) == 1]', { functions: { ...functions, min } }); // => [{ numbers: [3, 1, 4] }]
 ```
+
+JSONPath expressions calling a function that is not defined in the `functions` registry are invalid
+and `evaluate` throws `JSONPathParseError`.
+
+The `functions` registry must be an object and replaces the built-in functions; spread `functions` into it to keep them.
+An invalid registry makes `parse` and `evaluate` throw `TypeError`. The `test` function never throws and returns `false`.
 
 ##### Evaluation realms
 

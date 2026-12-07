@@ -30,4 +30,10 @@ const count = (realm, nodelist) => {
   return undefined;
 };
 
+// RFC 9535 signature of the built-in is immutable
+Object.defineProperty(count, 'signature', {
+  value: Object.freeze({ params: Object.freeze(['NodesType']), returns: 'ValueType' }),
+  enumerable: true,
+});
+
 export default count;

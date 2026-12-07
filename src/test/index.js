@@ -1,7 +1,7 @@
 import parse from '../parse/index.js';
 import ASTTranslator from '../parse/translators/ASTTranslator/index.js';
 
-const test = (jsonPath, { normalized = false, wellTyped = true } = {}) => {
+const test = (jsonPath, { normalized = false, wellTyped = true, functions } = {}) => {
   if (typeof jsonPath !== 'string') return false;
 
   try {
@@ -9,7 +9,7 @@ const test = (jsonPath, { normalized = false, wellTyped = true } = {}) => {
       normalized,
       stats: false,
       trace: false,
-      translator: wellTyped ? new ASTTranslator() : null,
+      translator: wellTyped ? new ASTTranslator({ functions }) : null,
     });
 
     return result.success;

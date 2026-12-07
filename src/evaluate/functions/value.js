@@ -31,4 +31,10 @@ const value = (realm, nodelist) => {
   return undefined;
 };
 
+// RFC 9535 signature of the built-in is immutable
+Object.defineProperty(value, 'signature', {
+  value: Object.freeze({ params: Object.freeze(['NodesType']), returns: 'ValueType' }),
+  enumerable: true,
+});
+
 export default value;

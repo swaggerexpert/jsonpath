@@ -7,6 +7,14 @@ export interface ParseOptions {
   readonly normalized?: boolean;
   readonly stats?: boolean;
   readonly trace?: boolean;
+  /**
+   * Function registry used for well-typedness validation by the default translator.
+   * Replaces the built-in functions; functions not defined in the registry are rejected.
+   * Invalid registry results in TypeError.
+   * Ignored when `translator` option is provided.
+   * @default built-in RFC 9535 functions
+   */
+  readonly functions?: Record<string, Function>;
   readonly translator?: Translator | null;
 }
 
@@ -21,6 +29,11 @@ export declare class CSTOptimizedTranslator extends CSTTranslator {
   getTree(): CSTTree;
 }
 export declare class ASTTranslator implements Translator<ASTTree> {
+  constructor(options?: {
+    collapsibleTypes?: string[];
+    droppableTypes?: string[];
+    functions?: Record<string, Function>;
+  });
   getTree(): ASTTree;
 }
 export declare class XMLTranslator implements Translator<XMLTree> {
@@ -231,6 +244,18 @@ export function test(jsonpath: string, options?: TestOptions): boolean;
 
 export interface TestOptions {
   readonly normalized?: boolean;
+  /**
+   * Validate well-typedness of function expressions.
+   * @default true
+   */
+  readonly wellTyped?: boolean;
+  /**
+   * Function registry used for well-typedness validation.
+   * Replaces the built-in functions. Invalid registry results
+   * in `false`; test never throws.
+   * @default built-in RFC 9535 functions
+   */
+  readonly functions?: Record<string, Function>;
 }
 
 /**
@@ -276,8 +301,10 @@ export interface EvaluateOptions {
    */
   readonly realm?: EvaluationRealmInterface;
   /**
-   * Custom function registry.
-   * Can extend or override built-in functions.
+   * Custom function registry. Replaces the built-in functions;
+   * spread the exported `functions` into it to extend or override them.
+   * Functions not defined in the registry are rejected.
+   * Invalid registry results in TypeError.
    */
   readonly functions?: Record<string, Function>;
   /**

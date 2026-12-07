@@ -62,7 +62,7 @@ const evaluate = (
   { callback, realm = new JSONEvaluationRealm(), functions = defaultFunctions, trace = true } = {},
 ) => {
   // Parse the expression with trace enabled for better error messages
-  const { result, trace: parseTrace, tree } = parse(expression, { trace: !!trace });
+  const { result, trace: parseTrace, tree } = parse(expression, { trace: !!trace, functions });
 
   if (!result.success) {
     let message = `Invalid JSONPath expression: "${expression}". Syntax error at position ${result.maxMatched}`;

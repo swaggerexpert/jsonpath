@@ -8,6 +8,7 @@
 
 import evaluateComparable from './comparable.js';
 import evaluateFilterQuery from './filter-query.js';
+import { hasFunction } from '../utils/function-signature.js';
 
 /**
  * Evaluate a function argument.
@@ -88,12 +89,12 @@ export const setLogicalExprEvaluator = (fn) => {
 const evaluateFunctionExpr = (ctx, root, current, node) => {
   const { name, arguments: args } = node;
 
-  const fn = ctx.functions[name];
-  if (typeof fn !== 'function') {
+  if (!hasFunction(ctx.functions, name)) {
     // Unknown function returns Nothing
     return undefined;
   }
 
+  const fn = ctx.functions[name];
   // Evaluate all arguments
   const evaluatedArgs = args.map((arg) => evaluateArgument(ctx, root, current, arg));
 

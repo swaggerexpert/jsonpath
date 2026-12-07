@@ -74,12 +74,6 @@ export default [
   '$[?count(@.*) == 1]',
   "$[?match(@.timezone, 'Europe/.*')]",
   '$[?value(@..color) == "red"]',
-  // Unknown functions (valid syntax, type checking deferred to runtime)
-  '$[?bar(@.a)]',
-  '$[?bnl(@.*)]',
-  '$[?blt(1==1)]', // https://www.rfc-editor.org/errata/eid8343
-  '$[?blt(1)]',
-  '$[?bal(1)]',
   // https://www.rfc-editor.org/rfc/rfc9535#section-2.5.1.3
   '$[0, 3]',
   '$[0:2, 5]',
@@ -103,8 +97,4 @@ export default [
   '$.c[?@.d==null]',
   '$.null',
   ...validNormalizedPaths,
-  // https://www.rfc-editor.org/errata/eid8343
-  '$[?foo(1==2)]',
-  '$[?true(1)==0]',
-  '$[?true(1)==false(0)]',
 ];
