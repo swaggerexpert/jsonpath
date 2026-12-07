@@ -151,8 +151,11 @@ const results = evaluate(data, '$.store.book[*].title', { realm });
 Well-typedness (RFC 9535 Section 2.4.3) is validated at parse time by `ASTTranslator` (`transformers.js`), driven by a function registry (`functions` option of `parse`, `test`, `evaluate` and `ASTTranslator`; defaults to built-ins).
 
 - Functions not defined in the registry are rejected (`src/evaluate/utils/function-signature.js`; inherited members are allowed, except inherited `constructor`)
-- Built-in functions carry their signature (`fn.signature`); custom functions are checked for existence only, overridden built-ins are validated against the built-in signature
+- Signatures live on the function itself: `fn.signature = { params: ['ValueType'], returns: 'LogicalType' }`
+- Custom functions without signature are checked for existence only; overridden built-ins are validated against the built-in signature
+- Malformed signatures throw `FunctionSignatureError` (a `TypeError`), which `parse` does not wrap
 - Function result types are checked in every position: test expressions (including `&&`/`||` operands), comparisons and function arguments
+- At evaluation time only functions declaring their own signature get conversions (`evaluators/function-expr.js`): arguments to declared parameter types, `NodesType` array results marked as nodelists
 
 ### I-Regexp Implementation (`src/evaluate/utils/i-regexp.js`)
 

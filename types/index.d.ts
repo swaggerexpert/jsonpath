@@ -14,9 +14,30 @@ export interface ParseOptions {
    * Ignored when `translator` option is provided.
    * @default built-in RFC 9535 functions
    */
-  readonly functions?: Record<string, Function>;
+  readonly functions?: FunctionRegistry;
   readonly translator?: Translator | null;
 }
+
+/**
+ * Declared types of function parameters and result.
+ * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.1
+ */
+export type FunctionType = 'ValueType' | 'LogicalType' | 'NodesType';
+
+export interface FunctionSignature {
+  readonly params: readonly FunctionType[];
+  readonly returns: FunctionType;
+}
+
+/**
+ * Function registry maps function names to implementations.
+ * Implementation may declare its type signature via `signature` property
+ * (see FunctionSignature). Functions with declared signature are fully
+ * type checked and their arguments are converted to declared parameter types.
+ * Malformed signature results in TypeError when the function is used
+ * by the parsed JSONPath expression.
+ */
+export type FunctionRegistry = Record<string, Function & { signature?: FunctionSignature }>;
 
 export interface Translator<TTree = unknown> {
   getTree(): TTree;
@@ -32,7 +53,7 @@ export declare class ASTTranslator implements Translator<ASTTree> {
   constructor(options?: {
     collapsibleTypes?: string[];
     droppableTypes?: string[];
-    functions?: Record<string, Function>;
+    functions?: FunctionRegistry;
   });
   getTree(): ASTTree;
 }
@@ -251,11 +272,11 @@ export interface TestOptions {
   readonly wellTyped?: boolean;
   /**
    * Function registry used for well-typedness validation.
-   * Replaces the built-in functions. Invalid registry results
-   * in `false`; test never throws.
+   * Replaces the built-in functions. Invalid registry or malformed
+   * function signature results in `false`; test never throws.
    * @default built-in RFC 9535 functions
    */
-  readonly functions?: Record<string, Function>;
+  readonly functions?: FunctionRegistry;
 }
 
 /**
@@ -306,7 +327,7 @@ export interface EvaluateOptions {
    * Functions not defined in the registry are rejected.
    * Invalid registry results in TypeError.
    */
-  readonly functions?: Record<string, Function>;
+  readonly functions?: FunctionRegistry;
   /**
    * Enable parser tracing for detailed error messages.
    * When true, syntax errors include position and expected tokens.
@@ -340,7 +361,7 @@ export interface EvaluationRealmInterface {
 /**
  * Built-in evaluation functions.
  */
-export const functions: Record<string, Function>;
+export const functions: FunctionRegistry;
 
 /**
  * Base class for evaluation realms.

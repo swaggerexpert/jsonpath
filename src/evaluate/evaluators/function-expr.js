@@ -8,7 +8,8 @@
 
 import evaluateComparable from './comparable.js';
 import evaluateFilterQuery from './filter-query.js';
-import { hasFunction } from '../utils/function-signature.js';
+import { hasFunction, getDeclaredSignature } from '../utils/function-signature.js';
+import { coerceToValueType, isNodelist, markAsNodelist } from '../utils/guards.js';
 
 /**
  * Evaluate a function argument.
@@ -69,6 +70,22 @@ const evaluateArgument = (ctx, root, current, arg) => {
   }
 };
 
+/**
+ * Convert evaluated argument to declared type of the parameter.
+ * Per RFC 9535 Section 2.4.2: nodelist is converted to a value for ValueType
+ * parameters (single node -> its value, otherwise -> Nothing) and to a boolean
+ * for LogicalType parameters (non-empty -> true).
+ *
+ * @param {unknown} value - Evaluated argument
+ * @param {string} [type] - Declared parameter type
+ * @returns {unknown}
+ */
+const convertArgument = (value, type) => {
+  if (type === 'ValueType') return coerceToValueType(value);
+  if (type === 'LogicalType' && isNodelist(value)) return value.length > 0;
+  return value;
+};
+
 // Lazy import to avoid circular dependency
 let evaluateLogicalExpr;
 export const setLogicalExprEvaluator = (fn) => {
@@ -95,11 +112,28 @@ const evaluateFunctionExpr = (ctx, root, current, node) => {
   }
 
   const fn = ctx.functions[name];
-  // Evaluate all arguments
-  const evaluatedArgs = args.map((arg) => evaluateArgument(ctx, root, current, arg));
+  // Only functions declaring their own signature opt in to type conversions
+  const signature = getDeclaredSignature(ctx.functions, name);
+
+  // Evaluate all arguments and convert them to declared parameter types
+  const evaluatedArgs = args.map((arg, i) =>
+    convertArgument(evaluateArgument(ctx, root, current, arg), signature?.params[i]),
+  );
 
   // Call the function with realm and evaluated arguments
-  return fn(ctx.realm, ...evaluatedArgs);
+  const result = fn(ctx.realm, ...evaluatedArgs);
+
+  // Array returned by NodesType function is a nodelist
+  if (signature?.returns === 'NodesType' && Array.isArray(result) && !isNodelist(result)) {
+    return markAsNodelist([...result]);
+  }
+
+  // Nodelist returned by ValueType function is an array value
+  if (signature?.returns === 'ValueType' && isNodelist(result)) {
+    return [...result];
+  }
+
+  return result;
 };
 
 export default evaluateFunctionExpr;

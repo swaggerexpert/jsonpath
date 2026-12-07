@@ -418,16 +418,15 @@ evaluate(value, '$.items[?match(@, "^v.*")]'); // => ['very long string']
 
 Extend or override built-in functions via the `functions` option. Every function receives
 the [evaluation realm](#evaluation-realms) as the first argument, followed by the evaluated arguments of the function expression.
-Queries are passed as nodelists (arrays of values).
 
 ```js
 import { evaluate, functions } from '@swaggerexpert/jsonpath';
 
-const min = (realm, nodelist) => {
-  const [values] = nodelist;
+const min = (realm, values) => {
   if (!realm.isArray(values)) return undefined; // Nothing
   return Math.min(...values);
 };
+min.signature = { params: ['ValueType'], returns: 'ValueType' };
 
 const value = [{ numbers: [3, 1, 4] }, { numbers: [5, 9] }];
 evaluate(value, '$[?min(@.numbers) == 1]', { functions: { ...functions, min } }); // => [{ numbers: [3, 1, 4] }]
@@ -436,8 +435,29 @@ evaluate(value, '$[?min(@.numbers) == 1]', { functions: { ...functions, min } })
 JSONPath expressions calling a function that is not defined in the `functions` registry are invalid
 and `evaluate` throws `JSONPathParseError`.
 
+The optional `signature` property declares the [types](https://www.rfc-editor.org/rfc/rfc9535#section-2.4.1)
+of function parameters and result (`ValueType`, `LogicalType` or `NodesType`):
+
+- **with signature** - function expressions are validated for [well-typedness](https://www.rfc-editor.org/rfc/rfc9535#section-2.4.3)
+  (number and types of arguments, usage of the result) and arguments are [converted](https://www.rfc-editor.org/rfc/rfc9535#section-2.4.2)
+  to declared parameter types before the function is called
+- **without signature** - function expressions are not type checked and arguments are passed as evaluated;
+  queries are passed as nodelists (arrays of values)
+
+Functions overriding built-in functions without declaring a signature are validated against the signature
+of the built-in, and their arguments are passed as evaluated.
+
+Functions declared to return `NodesType` return an array of values.
+
 The `functions` registry must be an object and replaces the built-in functions; spread `functions` into it to keep them.
-An invalid registry makes `parse` and `evaluate` throw `TypeError`. The `test` function never throws and returns `false`.
+An invalid registry, or a malformed `signature` of a function used by the JSONPath expression, makes `parse` and `evaluate`
+throw `TypeError`. The `test` function never throws and returns `false` in both cases.
+
+In TypeScript, declare the signature with `as const` (or annotate it as `FunctionSignature`):
+
+```ts
+min.signature = { params: ['ValueType'], returns: 'ValueType' } as const;
+```
 
 ##### Evaluation realms
 

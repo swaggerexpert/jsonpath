@@ -94,5 +94,76 @@ describe('evaluate', function () {
         assert.deepEqual(args, [[[1], 2, true]]);
       });
     });
+
+    context('given custom function with signature', function () {
+      const min = (realm, values) => (realm.isArray(values) ? Math.min(...values) : undefined);
+      min.signature = { params: ['ValueType'], returns: 'ValueType' };
+
+      const logicalArgs = [];
+      const any = (realm, logical) => {
+        logicalArgs.push(logical);
+        return logical === true;
+      };
+      any.signature = { params: ['LogicalType'], returns: 'LogicalType' };
+
+      const defined = (realm, nodelist) => nodelist.filter((node) => node !== null);
+      defined.signature = { params: ['NodesType'], returns: 'NodesType' };
+
+      const customFunctions = { ...functions, min, any, defined };
+
+      specify('should convert singular query to ValueType argument', function () {
+        const result = evaluate(value, '$[?min(@.a) == 1]', { functions: customFunctions });
+
+        assert.deepEqual(result, [{ a: [3, 1, 4] }]);
+      });
+
+      specify('should convert nodelist to LogicalType argument', function () {
+        logicalArgs.length = 0;
+        const result = evaluate(value, '$[?any(@.b)]', { functions: customFunctions });
+
+        assert.deepEqual(result, [{ b: 1 }]);
+        assert.deepEqual(logicalArgs, [false, false, true]);
+      });
+
+      specify('should treat array returned by NodesType function as nodelist', function () {
+        const nodes = [{ a: [1, null] }, { a: [null] }, { a: [1, 2] }];
+        const options = { functions: customFunctions };
+
+        assert.deepEqual(evaluate(nodes, '$[?count(defined(@.a[*])) == 1]', options), [nodes[0]]);
+        assert.deepEqual(evaluate(nodes, '$[?value(defined(@.a[*])) == 1]', options), [nodes[0]]);
+        assert.deepEqual(evaluate(nodes, '$[?defined(@.a[*])]', options), [nodes[0], nodes[2]]);
+
+        logicalArgs.length = 0;
+        assert.deepEqual(evaluate(nodes, '$[?any(defined(@.a[*]))]', options), [
+          nodes[0],
+          nodes[2],
+        ]);
+        assert.deepEqual(logicalArgs, [true, false, true]);
+      });
+
+      specify('should treat nodelist returned by ValueType function as array value', function () {
+        const collect = (realm, nodelist) => nodelist;
+        collect.signature = { params: ['NodesType'], returns: 'ValueType' };
+        const nodes = [{ a: [1, 2] }, { a: [1] }, { a: [] }];
+        const options = { functions: { ...functions, collect } };
+
+        assert.deepEqual(evaluate(nodes, '$[?length(collect(@.a[*])) == 2]', options), [nodes[0]]);
+        assert.deepEqual(evaluate(nodes, '$[?length(collect(@.a[*])) == 0]', options), [nodes[2]]);
+        assert.deepEqual(evaluate(nodes, '$[?collect(@.a[*]) == @.a]', options), nodes);
+      });
+
+      specify('should throw on ill-typed usage', function () {
+        assert.throws(
+          () => evaluate(value, '$[?min(@.*) == 1]', { functions: customFunctions }),
+          JSONPathParseError,
+          'Function min() requires ValueType argument, got non-singular query',
+        );
+        assert.throws(
+          () => evaluate(value, '$[?min(@.a)]', { functions: customFunctions }),
+          JSONPathParseError,
+          'Function min() returns ValueType which cannot be used as existence test',
+        );
+      });
+    });
   });
 });

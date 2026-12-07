@@ -1,12 +1,22 @@
 /**
  * Function registry utilities.
  *
- * A function registry maps function names to implementations.
+ * A function registry maps function names to implementations. An implementation
+ * may declare its RFC 9535 type signature via a `signature` property:
+ *
+ *   fn.signature = { params: ['ValueType'], returns: 'LogicalType' };
  *
  * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.1
  */
 
 import * as builtinFunctions from '../functions/index.js';
+
+const FUNCTION_TYPES = ['ValueType', 'LogicalType', 'NodesType'];
+
+/**
+ * Thrown when a function declares a malformed type signature.
+ */
+export class FunctionSignatureError extends TypeError {}
 
 /**
  * Assert that value can be used as a function registry.
@@ -36,10 +46,43 @@ export const hasFunction = (functions, name) => {
   return name !== 'constructor' || Object.prototype.hasOwnProperty.call(functions, name);
 };
 
+const assertSignature = (name, signature) => {
+  const isValid =
+    signature !== null &&
+    typeof signature === 'object' &&
+    Array.isArray(signature.params) &&
+    // spread to validate holes of sparse arrays as well
+    [...signature.params].every((type) => FUNCTION_TYPES.includes(type)) &&
+    FUNCTION_TYPES.includes(signature.returns);
+
+  if (!isValid) {
+    throw new FunctionSignatureError(
+      `Function ${name}() has invalid signature; expected { params: [...], returns } with types ${FUNCTION_TYPES.join(', ')}`,
+    );
+  }
+};
+
+/**
+ * Get type signature declared by a function defined in the registry.
+ *
+ * @param {object} functions - Function registry
+ * @param {string} name - Function name
+ * @returns {{ params: string[], returns: string } | undefined}
+ */
+export const getDeclaredSignature = (functions, name) => {
+  if (!hasFunction(functions, name)) return undefined;
+
+  const { signature } = functions[name];
+  if (signature === undefined) return undefined;
+
+  assertSignature(name, signature);
+  return signature;
+};
+
 /**
  * Get type signature used for well-typedness validation.
- * Only RFC 9535 built-in functions have a signature; functions overriding
- * them are validated against the signature of the built-in.
+ * Functions overriding RFC 9535 built-ins without declaring a signature
+ * are validated against the signature of the built-in.
  *
  * @param {object} functions - Function registry
  * @param {string} name - Function name
@@ -48,5 +91,5 @@ export const hasFunction = (functions, name) => {
 export const getFunctionSignature = (functions, name) => {
   if (!hasFunction(functions, name)) return undefined;
 
-  return builtinFunctions[name]?.signature;
+  return getDeclaredSignature(functions, name) ?? builtinFunctions[name]?.signature;
 };

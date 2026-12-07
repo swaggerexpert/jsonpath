@@ -99,6 +99,22 @@ export const isJsonValue = (value) => {
 export const isNodelist = (value) => isArray(value) && value._isNodelist === true;
 
 /**
+ * Mark an array as a nodelist.
+ * This helps functions distinguish nodelists from array values.
+ *
+ * @param {unknown[]} arr - Array to mark
+ * @returns {unknown[]} - Marked array
+ */
+export const markAsNodelist = (arr) => {
+  Object.defineProperty(arr, '_isNodelist', {
+    value: true,
+    enumerable: false,
+    writable: false,
+  });
+  return arr;
+};
+
+/**
  * Coerce a nodelist to a single value (ValueType).
  * Per RFC 9535 Section 2.4.1: if function expects ValueType and receives NodesType,
  * auto-convert: single node -> that node's value, otherwise -> Nothing.

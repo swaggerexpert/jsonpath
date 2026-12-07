@@ -12,6 +12,7 @@
 
 import visitSelector from '../visitors/selector.js';
 import visitBracketedSelection from '../visitors/bracketed-selection.js';
+import { markAsNodelist } from '../utils/guards.js';
 
 /**
  * Apply a segment to a value and collect all results.
@@ -132,22 +133,6 @@ const evaluateJsonPathQuery = (ctx, root, current, node) => {
   }
 
   return applySegments(ctx, root, [root], segments);
-};
-
-/**
- * Mark an array as a nodelist.
- * This helps functions distinguish nodelists from array values.
- *
- * @param {unknown[]} arr - Array to mark
- * @returns {unknown[]} - Marked array
- */
-const markAsNodelist = (arr) => {
-  Object.defineProperty(arr, '_isNodelist', {
-    value: true,
-    enumerable: false,
-    writable: false,
-  });
-  return arr;
 };
 
 /**
