@@ -79,7 +79,7 @@
     "apg-lite": "^1.0.8"
   },
   "devDependencies": {
-    "@babel/cli": "=8.1.4",
+    "@babel/cli": "=8.1.5",
     "@babel/core": "=8.1.5",
     "@babel/preset-env": "=8.1.5",
     "@commitlint/cli": "=21.3.0",
