@@ -47,6 +47,12 @@ const check = (label, JSONPath, run = (fn) => fn(JSONPath)) => {
     run((J) => J.evaluate(['ab', '1'], '$[?match(@, "\\\\d")]')),
     [],
   );
+  assert.strictEqual(JSONPath.IRegexp.test('[0-9]+'), true);
+  assert.strictEqual(JSONPath.IRegexp.test('\\d'), false);
+  assert.strictEqual(
+    JSONPath.IRegexp.toRegExp('a.b', { anchor: true }).source,
+    '^(?:a[^\\n\\r]b)$',
+  );
 
   errorNames.forEach((errorName) => {
     assert.strictEqual(JSONPath[errorName].name, errorName);

@@ -163,7 +163,9 @@ Well-typedness (RFC 9535 Section 2.4.3) is validated at parse time by `ASTTransl
 RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions.
 
 - `grammar.bnf` → `grammar.js` - RFC 9485 ABNF grammar compiled via apg-js
-- `to-regexp.js` - `constructRegex()`: validates a pattern against the grammar, maps it to ECMAScript, compiles and caches it
+- `to-regexp.js` - `constructRegex()` (internal, used by `match()`/`search()`): validates a pattern against the grammar, maps it to ECMAScript, compiles and caches it; public `toRegExp()`: same, but returns a new `RegExp` per call so callers cannot mutate the cached instances
+- `test.js` - public `test()`: a pattern is valid when `constructRegex()` accepts it, so it agrees with `toRegExp()`, `match()` and `search()`
+- `index.js` - public `IRegexp` namespace (`IRegexp.test`, `IRegexp.toRegExp`)
 
 **Validation** - Patterns are checked against the RFC 9485 ABNF grammar, parsed with apg-lite. A pattern that is not I-Regexp (e.g. `\d`, `(?:a)`, `a*?`, `[^]`) never matches, as RFC 9535 requires. So does valid syntax ECMAScript cannot compile (e.g. `[z-a]`, `a{2,1}`). Exceeding the call stack (patterns nested several hundred levels deep, or a deep caller stack) yields no match for that call but is never cached: it depends on the caller's stack, so the same pattern can succeed later. Only grammar rejections and `SyntaxError` from `RegExp` are cached as invalid.
 
