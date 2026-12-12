@@ -14,6 +14,29 @@ import {
 } from '../../utils/guards.js';
 
 /**
+ * Compare strings by Unicode scalar values (RFC 9535 Section 2.3.5.2.2).
+ * JavaScript compares UTF-16 code units, which orders surrogate pairs (U+10000 and above)
+ * before U+E000-U+FFFF, so the first differing code units are compared by the order
+ * of the code points they belong to.
+ * @param {string} left
+ * @param {string} right
+ * @returns {number} - Negative, zero or positive
+ */
+const compareStrings = (left, right) => {
+  if (left === right) return 0;
+
+  const length = Math.min(left.length, right.length);
+  let i = 0;
+  while (i < length && left.charCodeAt(i) === right.charCodeAt(i)) i += 1;
+  if (i === length) return left.length - right.length;
+
+  // move surrogates (U+D800-U+DFFF) above U+E000-U+FFFF
+  const rank = (unit) =>
+    unit >= 0xd800 && unit <= 0xdfff ? unit + 0x2000 : unit >= 0xe000 ? unit - 0x800 : unit;
+  return rank(left.charCodeAt(i)) - rank(right.charCodeAt(i));
+};
+
+/**
  * JSON Evaluation Realm implementation.
  */
 class JSONEvaluationRealm extends EvaluationRealm {
@@ -226,20 +249,20 @@ class JSONEvaluationRealm extends EvaluationRealm {
       case '<':
         if (isNothing(left) || isNothing(right)) return false;
         if (isNumber(left) && isNumber(right)) return left < right;
-        if (isString(left) && isString(right)) return left < right;
+        if (isString(left) && isString(right)) return compareStrings(left, right) < 0;
         return false;
       case '<=':
         if (isNumber(left) && isNumber(right)) return left <= right;
-        if (isString(left) && isString(right)) return left <= right;
+        if (isString(left) && isString(right)) return compareStrings(left, right) <= 0;
         return this.#deepEqual(left, right);
       case '>':
         if (isNothing(left) || isNothing(right)) return false;
         if (isNumber(left) && isNumber(right)) return left > right;
-        if (isString(left) && isString(right)) return left > right;
+        if (isString(left) && isString(right)) return compareStrings(left, right) > 0;
         return false;
       case '>=':
         if (isNumber(left) && isNumber(right)) return left >= right;
-        if (isString(left) && isString(right)) return left >= right;
+        if (isString(left) && isString(right)) return compareStrings(left, right) >= 0;
         return this.#deepEqual(left, right);
       default:
         return false;

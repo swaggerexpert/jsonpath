@@ -137,6 +137,7 @@ The evaluation engine supports custom "realms" - pluggable data model abstractio
 **Creating custom realms:** Extend `EvaluationRealm` and implement all methods. Key considerations:
 - `compare()` must handle `-0` normalization (JSON treats `-0` and `0` as equal per RFC 9535)
 - `getLength()` for strings must count Unicode scalar values, not UTF-16 code units
+- `compare()` must order strings by Unicode scalar values, not UTF-16 code units (JavaScript `<` orders U+10000 and above before U+E000-U+FFFF)
 - Use your data model's native equality for `==`/`!=` comparisons
 - Handle "Nothing" (undefined) comparisons: `Nothing == Nothing` is true, `Nothing == value` is false
 
