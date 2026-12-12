@@ -15,7 +15,7 @@
  */
 
 import { coerceToValueType } from '../utils/guards.js';
-import { constructRegex } from '../utils/i-regexp.js';
+import { constructRegex } from '../../i-regexp/to-regexp.js';
 
 /**
  * Test if any substring matches I-Regexp pattern.

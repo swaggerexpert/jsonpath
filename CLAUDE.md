@@ -54,6 +54,7 @@ JSONPath string → Grammar (ABNF) → apg-lite parser → Translator → Tree (
 - **`src/parse/`** - Core parsing logic with translators and tracing
 - **`src/parse/translators/ASTTranslator/`** - AST generation with `decoders.js` for string escape handling and `transformers.js` for node transformation
 - **`src/evaluate/`** - JSONPath evaluation engine
+- **`src/i-regexp/`** - I-Regexp (RFC 9485) validation and conversion to ECMAScript for `match()` and `search()`
 - **`src/test/index.js`** - Simple validation (returns boolean)
 - **`src/compile.js`** - Compile selectors to normalized path strings
 - **`src/escape.js`** - Escape special characters in name selectors
@@ -75,7 +76,7 @@ AST → Iterative Stack-based Evaluation → Callback Results
 - `evaluators/` - Filter expression evaluation (logical, comparison, function)
 - `functions/` - RFC 9535 functions (length, count, match, search, value)
 - `realms/` - Data model abstractions (JSON realm is default)
-- `utils/` - Guards, I-Regexp utilities
+- `utils/` - Guards, function signature validation
 
 **Nothing type:** Uses `undefined` to represent "no value" in comparisons. Safe because JSON has no undefined value, so no collision possible.
 
@@ -157,7 +158,7 @@ Well-typedness (RFC 9535 Section 2.4.3) is validated at parse time by `ASTTransl
 - Function result types are checked in every position: test expressions (including `&&`/`||` operands), comparisons and function arguments
 - At evaluation time only functions declaring their own signature get conversions (`evaluators/function-expr.js`): arguments to declared parameter types, `NodesType` array results marked as nodelists
 
-### I-Regexp Implementation (`src/evaluate/utils/i-regexp.js`)
+### I-Regexp Implementation (`src/i-regexp/`)
 
 RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions. The implementation uses a hybrid approach:
 
