@@ -27,7 +27,7 @@ The project uses the [JSONPath Compliance Test Suite](https://github.com/jsonpat
 npm test                    # Run all tests with mocha
 npm test -- --grep "pattern" # Run specific tests matching pattern
 npm run build               # Build ES modules, CommonJS and UMD browser bundles (compiles grammar first)
-npm run grammar:compile     # Compile ABNF grammar to JavaScript
+npm run grammar:compile     # Compile ABNF grammars (JSONPath, I-Regexp) to JavaScript
 npm run test:watch          # Watch mode for tests
 npm run test:artifacts      # Smoke test built artifacts (es/, cjs/, dist/), run after npm run build
 npm run test:types          # Type check typings as CommonJS and ES module consumers, run after npm run build
@@ -54,7 +54,7 @@ JSONPath string → Grammar (ABNF) → apg-lite parser → Translator → Tree (
 - **`src/parse/`** - Core parsing logic with translators and tracing
 - **`src/parse/translators/ASTTranslator/`** - AST generation with `decoders.js` for string escape handling and `transformers.js` for node transformation
 - **`src/evaluate/`** - JSONPath evaluation engine
-- **`src/i-regexp/`** - I-Regexp (RFC 9485) validation and conversion to ECMAScript for `match()` and `search()`
+- **`src/i-regexp/`** - I-Regexp (RFC 9485) grammar, validation and conversion to ECMAScript for `match()` and `search()`
 - **`src/test/index.js`** - Simple validation (returns boolean)
 - **`src/compile.js`** - Compile selectors to normalized path strings
 - **`src/escape.js`** - Escape special characters in name selectors
@@ -160,18 +160,20 @@ Well-typedness (RFC 9535 Section 2.4.3) is validated at parse time by `ASTTransl
 
 ### I-Regexp Implementation (`src/i-regexp/`)
 
-RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions. The implementation uses a hybrid approach:
+RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions.
 
-**Validation** - Rejects non-I-Regexp features:
-- Backreferences (`\1`, `\2`, etc.)
-- Lookahead/lookbehind assertions (`(?=`, `(?!`, `(?<=`, `(?<!`)
-- Named capture groups (`(?<name>`)
-- Word boundaries outside character classes (`\b`, `\B`)
+- `grammar.bnf` → `grammar.js` - RFC 9485 ABNF grammar compiled via apg-js
+- `to-regexp.js` - `constructRegex()`: validates a pattern against the grammar, maps it to ECMAScript, compiles and caches it
 
-**Transformation** - Converts I-Regexp to ECMAScript:
+**Validation** - Patterns are checked against the RFC 9485 ABNF grammar, parsed with apg-lite. A pattern that is not I-Regexp (e.g. `\d`, `(?:a)`, `a*?`, `[^]`) never matches, as RFC 9535 requires. So does valid syntax ECMAScript cannot compile (e.g. `[z-a]`, `a{2,1}`). Exceeding the call stack (patterns nested several hundred levels deep, or a deep caller stack) yields no match for that call but is never cached: it depends on the caller's stack, so the same pattern can succeed later. Only grammar rejections and `SyntaxError` from `RegExp` are cached as invalid.
+
+**Transformation** - Converts valid I-Regexp to ECMAScript (RFC 9485 Section 5.3):
 - `.` outside character classes becomes `[^\n\r]` (I-Regexp dot doesn't match newlines)
+- `\-` outside character classes becomes `-` (ECMAScript Unicode mode allows the escape only in character classes)
+- The mapping scans characters; this is exact only because the grammar allows `[`/`]` unescaped solely as class delimiters
+- `^` and `$` are left unchanged and act as anchors (the compliance test suite expects this, although the RFC 9485 grammar lists them as normal characters)
 
-**Caching** - Compiled regexes are cached for performance.
+**Caching** - Compiled regexes are cached, at most 1000 patterns (least recently used evicted first); patterns over 1000 characters are not cached, only the most recent one is kept so a long literal is not validated for every node.
 
 **Unicode mode** - All regexes use the `'u'` flag for proper Unicode handling.
 

@@ -1,19 +1,29 @@
 /**
- * I-Regexp (RFC 9485) utilities for JSONPath match() and search() functions.
+ * Conversion of I-Regexp (RFC 9485) patterns to ECMAScript regular expressions,
+ * used by JSONPath match() and search() functions.
  *
  * @see https://www.rfc-editor.org/rfc/rfc9485 - I-Regexp specification
- * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.1 - match() function
- * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.2 - search() function
+ * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.6 - match() function
+ * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.7 - search() function
  */
+
+import { Parser } from 'apg-lite';
+
+import Grammar from './grammar.js';
+
+const grammar = new Grammar();
 
 /**
  * Compiled patterns are cached, least recently used evicted first. Both limits keep
  * the memory held by the cache bounded when patterns come from untrusted input.
+ * Only the most recent pattern over the length limit is kept, so a long pattern
+ * literal is not validated again for every node it is tested against.
  */
 export const REGEXP_CACHE_MAX_ENTRIES = 1000;
 export const REGEXP_CACHE_MAX_PATTERN_LENGTH = 1000;
 
 const regexpCache = new Map();
+let lastLongPattern = { cacheKey: undefined, regex: null };
 
 /**
  * Cache a compiled pattern (or null for an invalid one) and return it.
@@ -24,7 +34,10 @@ const regexpCache = new Map();
  * @returns {RegExp | null}
  */
 const cacheRegex = (pattern, cacheKey, regex) => {
-  if (pattern.length > REGEXP_CACHE_MAX_PATTERN_LENGTH) return regex;
+  if (pattern.length > REGEXP_CACHE_MAX_PATTERN_LENGTH) {
+    lastLongPattern = { cacheKey, regex };
+    return regex;
+  }
   if (regexpCache.size >= REGEXP_CACHE_MAX_ENTRIES) {
     regexpCache.delete(regexpCache.keys().next().value);
   }
@@ -33,21 +46,27 @@ const cacheRegex = (pattern, cacheKey, regex) => {
 };
 
 /**
- * Validate and transform I-Regexp pattern to ECMAScript regex pattern.
- * Returns null if pattern contains non-I-Regexp features:
- * - Backreferences (\1, \2, etc.)
- * - Groups other than plain `(...)` and non-capturing `(?:...)`:
- *   lookahead/lookbehind assertions, named groups, inline modifiers
- * - Word boundaries outside character classes
- *
- * Transforms `.` to `[^\n\r]` outside character classes (I-Regexp semantics)
- * and `\-` to `-` outside character classes (an escape I-Regexp allows,
- * but ECMAScript Unicode mode rejects there).
+ * Check that pattern conforms to the I-Regexp syntax (RFC 9485 Section 3).
+ * Throws RangeError when parsing exceeds the call stack.
  *
  * @param {string} pattern
- * @returns {string | null} - Transformed pattern or null if invalid
+ * @returns {boolean}
  */
-const transformIRegexp = (pattern) => {
+const isIRegexpSyntax = (pattern) => new Parser().parse(grammar, 'i-regexp', pattern).success;
+
+/**
+ * Map a valid I-Regexp to an ECMAScript regex pattern (RFC 9485 Section 5.3):
+ * - `.` outside character classes becomes `[^\n\r]` (I-Regexp dot doesn't match newlines)
+ * - `\-` outside character classes becomes `-` (ECMAScript Unicode mode allows
+ *   the escape only in character classes)
+ *
+ * Scanning character by character is exact only for patterns conforming to the grammar,
+ * which allows `[` and `]` nowhere unescaped except as character class delimiters.
+ *
+ * @param {string} pattern - Pattern conforming to the I-Regexp syntax
+ * @returns {string}
+ */
+const mapIRegexp = (pattern) => {
   let result = '';
   let inCharClass = false;
   let i = 0;
@@ -55,51 +74,17 @@ const transformIRegexp = (pattern) => {
   while (i < pattern.length) {
     const ch = pattern[i];
 
-    // Handle escape sequences
-    if (ch === '\\' && i + 1 < pattern.length) {
+    if (ch === '\\') {
       const next = pattern[i + 1];
-
-      // Reject backreferences (\1-\9)
-      if (next >= '1' && next <= '9') return null;
-
-      if (!inCharClass) {
-        // Reject word boundaries outside character classes
-        if (next === 'b' || next === 'B') return null;
-
-        // `\-` is a valid I-Regexp escape, ECMAScript allows it only in character classes
-        if (next === '-') {
-          result += '-';
-          i += 2;
-          continue;
-        }
-      }
-
-      result += ch + next;
+      result += !inCharClass && next === '-' ? '-' : ch + next;
       i += 2;
       continue;
     }
 
-    if (inCharClass) {
-      if (ch === ']') inCharClass = false;
-      result += ch;
-      i += 1;
-      continue;
-    }
-
     if (ch === '[') inCharClass = true;
+    else if (ch === ']') inCharClass = false;
 
-    // Allow only plain and non-capturing groups: reject lookahead (?= (?!,
-    // lookbehind (?<= (?<!, named groups (?<name> and modifiers like (?i:
-    if (ch === '(' && pattern[i + 1] === '?' && pattern[i + 2] !== ':') return null;
-
-    // Transform `.` to `[^\n\r]` outside character classes
-    if (ch === '.') {
-      result += '[^\\n\\r]';
-      i += 1;
-      continue;
-    }
-
-    result += ch;
+    result += !inCharClass && ch === '.' ? '[^\\n\\r]' : ch;
     i += 1;
   }
 
@@ -108,7 +93,7 @@ const transformIRegexp = (pattern) => {
 
 /**
  * Construct a RegExp from I-Regexp pattern.
- * Validates the pattern, transforms it, and caches the result
+ * Validates the pattern, maps it to ECMAScript, and caches the result
  * (see REGEXP_CACHE_MAX_ENTRIES and REGEXP_CACHE_MAX_PATTERN_LENGTH).
  *
  * @param {string} pattern - I-Regexp pattern
@@ -124,18 +109,19 @@ export const constructRegex = (pattern, anchor = false) => {
     regexpCache.delete(cacheKey);
     return cacheRegex(pattern, cacheKey, cached);
   }
+  if (lastLongPattern.cacheKey === cacheKey) return lastLongPattern.regex;
 
   let regex = null;
-  const transformed = transformIRegexp(pattern);
-  if (transformed !== null) {
-    try {
-      // Compile the pattern alone first: unbalanced parentheses would otherwise
-      // escape the ^(?:...)$ anchoring, e.g. `a)|(?:b` matching any string starting with `a`
-      regex = new RegExp(transformed, 'u');
-      if (anchor) regex = new RegExp(`^(?:${transformed})$`, 'u');
-    } catch {
-      // invalid pattern
+  try {
+    if (isIRegexpSyntax(pattern)) {
+      const mapped = mapIRegexp(pattern);
+      regex = new RegExp(anchor ? `^(?:${mapped})$` : mapped, 'u');
     }
+  } catch (error) {
+    // Not caching anything but SyntaxError (conforming syntax ECMAScript rejects, e.g. out of
+    // order range `[z-a]` or quantifier `a{2,1}`): exceeding the call stack depends on the
+    // caller's stack depth too, so the same pattern can succeed in a later call.
+    if (!(error instanceof SyntaxError)) return null;
   }
 
   return cacheRegex(pattern, cacheKey, regex);

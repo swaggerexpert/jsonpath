@@ -417,10 +417,18 @@ evaluate(value, '$.items[?match(@, "^v.*")]'); // => ['very long string']
 
 ##### Regular expressions
 
-`match()` and `search()` run [I-Regexp](https://www.rfc-editor.org/rfc/rfc9485) patterns on the JavaScript `RegExp`
-engine, a backtracking engine. Valid I-Regexp patterns with nested quantifiers, such as `(a+)+`, can take time
-exponential in the length of the tested string, and nothing limits that time. This is the risk described in
-[RFC 9535 Section 4.1](https://www.rfc-editor.org/rfc/rfc9535#section-4.1).
+`match()` and `search()` accept only patterns conforming to the [I-Regexp syntax](https://www.rfc-editor.org/rfc/rfc9485#section-3),
+checked against its grammar ([RFC 9485 Section 3.1](https://www.rfc-editor.org/rfc/rfc9485#section-3.1)). As RFC 9535 requires,
+a pattern that is not I-Regexp matches nothing, without an error. This includes ECMAScript-only syntax such as `\d`, `\w`, `\s`,
+`\x41`, lazy quantifiers (`a*?`) and non-capturing groups (`(?:a)`); use I-Regexp equivalents instead, e.g. `[0-9]` for `\d`.
+Patterns nested too deeply to parse (several hundred levels of parentheses) are treated as invalid too.
+Valid patterns are mapped to ECMAScript as described in [RFC 9485 Section 5.3](https://www.rfc-editor.org/rfc/rfc9485#section-5.3),
+so `^` and `$` act as anchors. Compiled patterns are cached; the cache holds at most 1000 patterns and does not keep
+patterns longer than 1000 characters.
+
+The mapped patterns run on the JavaScript `RegExp` engine, a backtracking engine. Valid I-Regexp patterns with
+nested quantifiers, such as `(a+)+`, can take time exponential in the length of the tested string, and nothing limits
+that time. This is the risk described in [RFC 9535 Section 4.1](https://www.rfc-editor.org/rfc/rfc9535#section-4.1).
 
 Evaluating patterns from untrusted sources, either in the JSONPath expression or read from the document
 (e.g. `$[?match(@.value, @.pattern)]`), can therefore block the process. In that case, run the evaluation
@@ -448,14 +456,6 @@ evaluate(value, '$[?search(@.value, @.pattern)]', { functions: { ...functions, s
 
 Note that such an override uses the syntax and semantics of the chosen engine instead of I-Regexp
 (e.g. `.` matching line terminators), and an override of `match` must anchor the pattern itself.
-
-Compiled patterns are cached; the cache holds at most 1000 patterns and does not keep patterns longer than 1000 characters.
-
-`match()` and `search()` do not validate patterns against the full I-Regexp grammar
-([RFC 9485 Section 3.1](https://www.rfc-editor.org/rfc/rfc9485#section-3.1)). They reject backreferences,
-lookaround assertions, named groups, inline modifiers and word boundaries, and pass any other pattern,
-including ECMAScript-only syntax such as `\d`, to the `RegExp` engine. Such patterns are not portable to other
-RFC 9535 implementations. See [#204](https://github.com/swaggerexpert/jsonpath/issues/204).
 
 ##### Custom functions
 

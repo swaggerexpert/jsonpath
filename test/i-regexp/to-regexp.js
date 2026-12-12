@@ -65,8 +65,17 @@ describe('i-regexp', function () {
         const pattern = 'a'.repeat(REGEXP_CACHE_MAX_PATTERN_LENGTH + 1);
         const regex = constructRegex(pattern, true);
 
+        constructRegex(`${pattern}b`, true);
+
         assert.notStrictEqual(constructRegex(pattern, true), regex);
         assert.isTrue(regex.test(pattern));
+      });
+
+      specify('should reuse the last pattern over the length limit', function () {
+        const pattern = 'c'.repeat(REGEXP_CACHE_MAX_PATTERN_LENGTH + 1);
+
+        assert.strictEqual(constructRegex(pattern, true), constructRegex(pattern, true));
+        assert.notStrictEqual(constructRegex(pattern), constructRegex(pattern, true));
       });
 
       specify('should cache patterns at the length limit', function () {
@@ -75,23 +84,39 @@ describe('i-regexp', function () {
         assert.strictEqual(constructRegex(pattern), constructRegex(pattern));
       });
 
-      context('given unbalanced parentheses', function () {
-        specify('should reject the pattern', function () {
-          ['a)|(?:b', 'a)|(b', 'a)', '(a', '((a)', 'a))'].forEach((pattern) => {
-            assert.isNull(constructRegex(pattern, true), pattern);
-            assert.isNull(constructRegex(pattern), pattern);
-          });
-        });
+      specify('should not cache null when the call stack is exceeded', function () {
+        const nested = (id) => `${'('.repeat(30)}a${id}${')'.repeat(30)}`;
+        const callAtDepth = (depth, fn) => (depth === 0 ? fn() : callAtDepth(depth - 1, fn));
+        let pattern;
 
-        specify('should not escape the anchoring of match', function () {
-          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(?:b")]'), []);
-          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(b")]'), []);
-        });
+        // find a stack depth at which a valid pattern cannot be validated
+        for (let depth = 1000; depth < 100000 && pattern === undefined; depth += 500) {
+          const candidate = nested(unique('stack'));
+          try {
+            if (callAtDepth(depth, () => constructRegex(candidate, true)) === null)
+              pattern = candidate;
+          } catch {
+            break; // the recursion itself exceeded the call stack first
+          }
+        }
+        if (pattern === undefined) this.skip();
+
+        assert.isNotNull(constructRegex(pattern, true));
       });
 
-      context('given groups other than plain and non-capturing', function () {
-        specify('should reject the pattern', function () {
+      context('given pattern that is not I-Regexp', function () {
+        specify('should return null', function () {
           [
+            // unbalanced parentheses, unclosed character class
+            'a)|(?:b',
+            'a)|(b',
+            'a)',
+            '(a',
+            '((a)',
+            'a))',
+            '[a',
+            // groups other than plain, backreferences
+            '(?:a)',
             '(?=a)',
             '(?!a)',
             '(?<=a)b',
@@ -102,41 +127,114 @@ describe('i-regexp', function () {
             '(?<é>a)',
             '(?i:a)',
             '(?',
+            '\\1',
+            // escapes
+            '\\d',
+            '\\D',
+            '\\w',
+            '\\s',
+            '\\x41',
+            '\\u0041',
+            '\\u{1F600}',
+            '\\cA',
+            '\\0',
+            '\\b',
+            '[\\b]',
+            '[\\d]',
+            '\\',
+            // quantifiers
+            'a*?',
+            'a+?',
+            'a??',
+            'a{2}?',
+            'a{,5}',
+            'a**',
+            '{',
+            '}',
+            ']',
+            // character classes and properties
+            '[]',
+            '[^]',
+            '[--a]',
+            '\\p{Script=Greek}',
+            '\\p{IsBasicLatin}',
+            '\\p{Cs}',
+            '\\p{l}',
+            '\\P{Lx}',
+            // surrogate code point
+            '\ud800',
+            // nested too deeply to parse
+            `${'('.repeat(10000)}a${')'.repeat(10000)}`,
           ].forEach((pattern) => {
             assert.isNull(constructRegex(pattern, true), pattern);
           });
         });
 
-        specify('should accept plain and non-capturing groups', function () {
-          assert.isTrue(constructRegex('(a)(?:b)', true).test('ab'));
+        specify('should not match in match and search', function () {
+          assert.deepEqual(evaluate(['1', 'a'], "$[?match(@, '\\\\d')]"), []);
+          assert.deepEqual(evaluate(['1', 'a'], "$[?search(@, '\\\\d')]"), []);
+          assert.deepEqual(evaluate(['1', 'a'], "$[?match(@, '[0-9]')]"), ['1']);
+        });
+
+        specify('should not escape the anchoring of match', function () {
+          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(?:b")]'), []);
+          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(b")]'), []);
         });
       });
 
-      context('given named backreference', function () {
-        specify('should reject the pattern', function () {
-          assert.isNull(constructRegex('(a)\\k<a>', true));
+      context('given I-Regexp', function () {
+        specify('should return RegExp matching the string', function () {
+          [
+            ['', ''],
+            ['a|b|', ''],
+            ['(a)(b)()', 'ab'],
+            ['a{2}b{1,}c{0,1}', 'aabc'],
+            ['[-a]+', 'a-'],
+            ['[a-]+', '-a'],
+            ['[^-]', 'a'],
+            ['[^^]', 'a'],
+            ['[(?=]', '='],
+            ['[a(?<b]', '<'],
+            ['[)]', ')'],
+            ['a\\-b', 'a-b'],
+            ['[a\\-c]', '-'],
+            ['[a-c\\p{Nd}]+', 'b٣'],
+            ['\\P{L}', '1'],
+            ['\\p{Lu}\\p{Ll}', 'Ab'],
+            ['\\(\\)\\*\\+\\.\\?\\[\\\\\\]\\^\\{\\|\\}', '()*+.?[\\]^{|}'],
+            ['\\n\\r\\t', '\n\r\t'],
+            ['x.y', 'x😀y'],
+            ['[😀-😂]', '😁'],
+            ['a/b,c', 'a/b,c'],
+          ].forEach(([pattern, string]) => {
+            const regex = constructRegex(pattern, true);
+            assert.isNotNull(regex, pattern);
+            assert.isTrue(regex.test(string), pattern);
+          });
         });
-      });
 
-      context('given group syntax inside character class', function () {
-        specify('should treat it as literal characters', function () {
-          assert.isTrue(constructRegex('[(?=]', true).test('='));
-          assert.isTrue(constructRegex('[a(?<b]', true).test('<'));
-          assert.isTrue(constructRegex('[)]', true).test(')'));
+        specify('should treat caret and dollar as anchors', function () {
+          // RFC 9485 Section 5.3 maps them unchanged, the compliance test suite expects anchors
+          assert.isTrue(constructRegex('^ab.*', true).test('abc'));
+          assert.isFalse(constructRegex('a^b', true).test('a^b'));
+          assert.isTrue(constructRegex('.*bc$', true).test('abc'));
         });
-      });
 
-      context('given escaped hyphen', function () {
-        specify('should match a literal hyphen', function () {
-          assert.isTrue(constructRegex('a\\-b', true).test('a-b'));
-          assert.isTrue(constructRegex('[a\\-c]', true).test('-'));
+        specify('should not match newlines with dot outside character class', function () {
+          assert.isFalse(constructRegex('.', true).test('\n'));
+          assert.isFalse(constructRegex('.', true).test('\r'));
+          assert.isTrue(constructRegex('.', true).test(' '));
+          assert.isTrue(constructRegex('[.]', true).test('.'));
+          assert.isFalse(constructRegex('[.]', true).test('a'));
+        });
+
+        specify('should treat escaped hyphen in character class as literal', function () {
           assert.isFalse(constructRegex('[a\\-c]', true).test('b'));
         });
-      });
 
-      context('given unclosed character class', function () {
-        specify('should reject the pattern', function () {
-          assert.isNull(constructRegex('[a', true));
+        specify('should return null for pattern ECMAScript cannot compile', function () {
+          assert.isNull(constructRegex('[z-a]', true));
+          assert.isNull(constructRegex('a{2,1}', true));
         });
       });
     });
