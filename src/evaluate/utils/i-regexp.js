@@ -6,7 +6,31 @@
  * @see https://www.rfc-editor.org/rfc/rfc9535#section-2.4.2 - search() function
  */
 
+/**
+ * Compiled patterns are cached, least recently used evicted first. Both limits keep
+ * the memory held by the cache bounded when patterns come from untrusted input.
+ */
+export const REGEXP_CACHE_MAX_ENTRIES = 1000;
+export const REGEXP_CACHE_MAX_PATTERN_LENGTH = 1000;
+
 const regexpCache = new Map();
+
+/**
+ * Cache a compiled pattern (or null for an invalid one) and return it.
+ *
+ * @param {string} pattern
+ * @param {string} cacheKey
+ * @param {RegExp | null} regex
+ * @returns {RegExp | null}
+ */
+const cacheRegex = (pattern, cacheKey, regex) => {
+  if (pattern.length > REGEXP_CACHE_MAX_PATTERN_LENGTH) return regex;
+  if (regexpCache.size >= REGEXP_CACHE_MAX_ENTRIES) {
+    regexpCache.delete(regexpCache.keys().next().value);
+  }
+  regexpCache.set(cacheKey, regex);
+  return regex;
+};
 
 /**
  * Validate and transform I-Regexp pattern to ECMAScript regex pattern.
@@ -90,7 +114,8 @@ const transformIRegexp = (pattern) => {
 
 /**
  * Construct a RegExp from I-Regexp pattern.
- * Validates the pattern, transforms it, and caches the result.
+ * Validates the pattern, transforms it, and caches the result
+ * (see REGEXP_CACHE_MAX_ENTRIES and REGEXP_CACHE_MAX_PATTERN_LENGTH).
  *
  * @param {string} pattern - I-Regexp pattern
  * @param {boolean} [anchor=false] - If true, anchor pattern with ^(?:...)$
@@ -99,23 +124,22 @@ const transformIRegexp = (pattern) => {
 export const constructRegex = (pattern, anchor = false) => {
   const cacheKey = anchor ? `anchored:${pattern}` : `unanchored:${pattern}`;
 
-  if (regexpCache.has(cacheKey)) {
-    return regexpCache.get(cacheKey);
+  const cached = regexpCache.get(cacheKey);
+  if (cached !== undefined) {
+    // re-insert to mark the entry as most recently used
+    regexpCache.delete(cacheKey);
+    return cacheRegex(pattern, cacheKey, cached);
   }
 
+  let regex = null;
   const transformed = transformIRegexp(pattern);
-  if (transformed === null) {
-    regexpCache.set(cacheKey, null);
-    return null;
+  if (transformed !== null) {
+    try {
+      regex = new RegExp(anchor ? `^(?:${transformed})$` : transformed, 'u');
+    } catch {
+      // invalid pattern
+    }
   }
 
-  try {
-    const finalPattern = anchor ? `^(?:${transformed})$` : transformed;
-    const regex = new RegExp(finalPattern, 'u');
-    regexpCache.set(cacheKey, regex);
-    return regex;
-  } catch {
-    regexpCache.set(cacheKey, null);
-    return null;
-  }
+  return cacheRegex(pattern, cacheKey, regex);
 };
