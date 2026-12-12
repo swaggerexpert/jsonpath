@@ -174,7 +174,7 @@ RFC 9535 uses I-Regexp (RFC 9485) for `match()` and `search()` functions.
 - `.` outside character classes becomes `[^\n\r]` (I-Regexp dot doesn't match newlines)
 - `\-` outside character classes becomes `-` (ECMAScript Unicode mode allows the escape only in character classes)
 - The mapping scans characters; this is exact only because the grammar allows `[`/`]` unescaped solely as class delimiters
-- `^` and `$` are left unchanged and act as anchors (the compliance test suite expects this, although the RFC 9485 grammar lists them as normal characters)
+- `^` and `$` outside character classes become `\^` and `\$`: the RFC 9485 grammar lists them as normal characters, and the compliance test suite expects them to match literally
 
 **Caching** - Compiled regexes are cached, at most 1000 patterns (least recently used evicted first); patterns over 1000 characters are not cached, only the most recent one is kept so a long literal is not validated for every node.
 

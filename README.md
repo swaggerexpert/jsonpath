@@ -447,7 +447,7 @@ import { evaluate } from '@swaggerexpert/jsonpath';
 const value = { items: ['short', 'very long string', 'medium'] };
 
 evaluate(value, '$.items[?length(@) > 5]'); // => ['very long string', 'medium']
-evaluate(value, '$.items[?match(@, "^v.*")]'); // => ['very long string']
+evaluate(value, '$.items[?match(@, "v.*")]'); // => ['very long string']
 ```
 
 ##### Regular expressions
@@ -458,7 +458,7 @@ a pattern that is not I-Regexp matches nothing, without an error. This includes 
 `\x41`, lazy quantifiers (`a*?`) and non-capturing groups (`(?:a)`); use I-Regexp equivalents instead, e.g. `[0-9]` for `\d`.
 Patterns nested too deeply to parse (several hundred levels of parentheses) are treated as invalid too.
 Valid patterns are mapped to ECMAScript as described in [RFC 9485 Section 5.3](https://www.rfc-editor.org/rfc/rfc9485#section-5.3),
-so `^` and `$` act as anchors. Compiled patterns are cached; the cache holds at most 1000 patterns and does not keep
+and `^` and `$` are ordinary characters: `match()` always matches the entire string, `search()` any substring. Compiled patterns are cached; the cache holds at most 1000 patterns and does not keep
 patterns longer than 1000 characters.
 
 The mapped patterns run on the JavaScript `RegExp` engine, a backtracking engine. Valid I-Regexp patterns with
