@@ -59,6 +59,8 @@ const isIRegexpSyntax = (pattern) => new Parser().parse(grammar, 'i-regexp', pat
  * - `.` outside character classes becomes `[^\n\r]` (I-Regexp dot doesn't match newlines)
  * - `\-` outside character classes becomes `-` (ECMAScript Unicode mode allows
  *   the escape only in character classes)
+ * - `^` and `$` outside character classes become `\^` and `\$`: I-Regexp has no
+ *   assertions, they are ordinary characters (RFC 9485 Section 3)
  *
  * Scanning character by character is exact only for patterns conforming to the grammar,
  * which allows `[` and `]` nowhere unescaped except as character class delimiters.
@@ -84,7 +86,10 @@ const mapIRegexp = (pattern) => {
     if (ch === '[') inCharClass = true;
     else if (ch === ']') inCharClass = false;
 
-    result += !inCharClass && ch === '.' ? '[^\\n\\r]' : ch;
+    if (inCharClass) result += ch;
+    else if (ch === '.') result += '[^\\n\\r]';
+    else if (ch === '^' || ch === '$') result += `\\${ch}`;
+    else result += ch;
     i += 1;
   }
 

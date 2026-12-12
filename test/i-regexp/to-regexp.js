@@ -213,11 +213,24 @@ describe('i-regexp', function () {
           });
         });
 
-        specify('should treat caret and dollar as anchors', function () {
-          // RFC 9485 Section 5.3 maps them unchanged, the compliance test suite expects anchors
-          assert.isTrue(constructRegex('^ab.*', true).test('abc'));
-          assert.isFalse(constructRegex('a^b', true).test('a^b'));
-          assert.isTrue(constructRegex('.*bc$', true).test('abc'));
+        specify('should treat caret and dollar as ordinary characters', function () {
+          assert.isTrue(constructRegex('^ab.*', true).test('^abc'));
+          assert.isFalse(constructRegex('^ab.*', true).test('abc'));
+          assert.isTrue(constructRegex('.*bc$', true).test('abc$'));
+          assert.isFalse(constructRegex('.*bc$', true).test('abc'));
+          assert.isTrue(constructRegex('a^b$c', true).test('a^b$c'));
+          assert.isTrue(constructRegex('^', false).test('a^b'));
+          assert.isFalse(constructRegex('^', false).test('ab'));
+          assert.isFalse(constructRegex('$', false).test('ab'));
+        });
+
+        specify('should keep negation and literals in character classes', function () {
+          assert.isTrue(constructRegex('[^a]', true).test('b'));
+          assert.isFalse(constructRegex('[^a]', true).test('a'));
+          assert.isTrue(constructRegex('[a^$]+', true).test('^$a'));
+          // `\$` is not an I-Regexp escape, `$` needs none
+          assert.isTrue(constructRegex('\\^$', true).test('^$'));
+          assert.isNull(constructRegex('\\$', true));
         });
 
         specify('should not match newlines with dot outside character class', function () {
