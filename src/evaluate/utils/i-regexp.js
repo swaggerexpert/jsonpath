@@ -36,11 +36,13 @@ const cacheRegex = (pattern, cacheKey, regex) => {
  * Validate and transform I-Regexp pattern to ECMAScript regex pattern.
  * Returns null if pattern contains non-I-Regexp features:
  * - Backreferences (\1, \2, etc.)
- * - Lookahead/lookbehind assertions
- * - Named capture groups
+ * - Groups other than plain `(...)` and non-capturing `(?:...)`:
+ *   lookahead/lookbehind assertions, named groups, inline modifiers
  * - Word boundaries outside character classes
  *
- * Transforms `.` to `[^\n\r]` outside character classes (I-Regexp semantics).
+ * Transforms `.` to `[^\n\r]` outside character classes (I-Regexp semantics)
+ * and `\-` to `-` outside character classes (an escape I-Regexp allows,
+ * but ECMAScript Unicode mode rejects there).
  *
  * @param {string} pattern
  * @returns {string | null} - Transformed pattern or null if invalid
@@ -60,46 +62,38 @@ const transformIRegexp = (pattern) => {
       // Reject backreferences (\1-\9)
       if (next >= '1' && next <= '9') return null;
 
-      // Reject word boundaries outside character classes
-      if (!inCharClass && (next === 'b' || next === 'B')) return null;
+      if (!inCharClass) {
+        // Reject word boundaries outside character classes
+        if (next === 'b' || next === 'B') return null;
+
+        // `\-` is a valid I-Regexp escape, ECMAScript allows it only in character classes
+        if (next === '-') {
+          result += '-';
+          i += 2;
+          continue;
+        }
+      }
 
       result += ch + next;
       i += 2;
       continue;
     }
 
-    // Track character class boundaries
-    if (ch === '[' && !inCharClass) {
-      inCharClass = true;
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
       result += ch;
       i += 1;
       continue;
     }
 
-    if (ch === ']' && inCharClass) {
-      inCharClass = false;
-      result += ch;
-      i += 1;
-      continue;
-    }
+    if (ch === '[') inCharClass = true;
 
-    // Check for lookahead/lookbehind/named groups: (?=, (?!, (?<=, (?<!, (?<name>
-    if (ch === '(' && i + 2 < pattern.length && pattern[i + 1] === '?') {
-      const next2 = pattern[i + 2];
-      // Reject lookahead (?= (?!
-      if (next2 === '=' || next2 === '!') return null;
-      // Check for lookbehind or named groups
-      if (next2 === '<' && i + 3 < pattern.length) {
-        const next3 = pattern[i + 3];
-        // Reject lookbehind (?<= (?<!
-        if (next3 === '=' || next3 === '!') return null;
-        // Reject named capture groups (?<name>
-        if (/[a-zA-Z]/.test(next3)) return null;
-      }
-    }
+    // Allow only plain and non-capturing groups: reject lookahead (?= (?!,
+    // lookbehind (?<= (?<!, named groups (?<name> and modifiers like (?i:
+    if (ch === '(' && pattern[i + 1] === '?' && pattern[i + 2] !== ':') return null;
 
     // Transform `.` to `[^\n\r]` outside character classes
-    if (ch === '.' && !inCharClass) {
+    if (ch === '.') {
       result += '[^\\n\\r]';
       i += 1;
       continue;
@@ -135,7 +129,10 @@ export const constructRegex = (pattern, anchor = false) => {
   const transformed = transformIRegexp(pattern);
   if (transformed !== null) {
     try {
-      regex = new RegExp(anchor ? `^(?:${transformed})$` : transformed, 'u');
+      // Compile the pattern alone first: unbalanced parentheses would otherwise
+      // escape the ^(?:...)$ anchoring, e.g. `a)|(?:b` matching any string starting with `a`
+      regex = new RegExp(transformed, 'u');
+      if (anchor) regex = new RegExp(`^(?:${transformed})$`, 'u');
     } catch {
       // invalid pattern
     }
