@@ -1,15 +1,15 @@
 import { assert } from 'chai';
 
-import { evaluate } from '../../../src/index.js';
+import { evaluate } from '../../src/index.js';
 
 import {
   constructRegex,
   REGEXP_CACHE_MAX_ENTRIES,
   REGEXP_CACHE_MAX_PATTERN_LENGTH,
-} from '../../../src/evaluate/utils/i-regexp.js';
+} from '../../src/i-regexp/to-regexp.js';
 
-describe('evaluate', function () {
-  context('utils', function () {
+describe('i-regexp', function () {
+  context('to-regexp', function () {
     context('constructRegex', function () {
       let counter = 0;
       const unique = (prefix) => {
