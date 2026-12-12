@@ -1,5 +1,7 @@
 import { assert } from 'chai';
 
+import { evaluate } from '../../../src/index.js';
+
 import {
   constructRegex,
   REGEXP_CACHE_MAX_ENTRIES,
@@ -71,6 +73,71 @@ describe('evaluate', function () {
         const pattern = 'b'.repeat(REGEXP_CACHE_MAX_PATTERN_LENGTH);
 
         assert.strictEqual(constructRegex(pattern), constructRegex(pattern));
+      });
+
+      context('given unbalanced parentheses', function () {
+        specify('should reject the pattern', function () {
+          ['a)|(?:b', 'a)|(b', 'a)', '(a', '((a)', 'a))'].forEach((pattern) => {
+            assert.isNull(constructRegex(pattern, true), pattern);
+            assert.isNull(constructRegex(pattern), pattern);
+          });
+        });
+
+        specify('should not escape the anchoring of match', function () {
+          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(?:b")]'), []);
+          assert.deepEqual(evaluate(['axxx', 'zzzb'], '$[?match(@, "a)|(b")]'), []);
+        });
+      });
+
+      context('given groups other than plain and non-capturing', function () {
+        specify('should reject the pattern', function () {
+          [
+            '(?=a)',
+            '(?!a)',
+            '(?<=a)b',
+            '(?<!a)b',
+            '(?<n>a)',
+            '(?<_n>a)\\k<_n>',
+            '(?<$n>a)',
+            '(?<é>a)',
+            '(?i:a)',
+            '(?',
+          ].forEach((pattern) => {
+            assert.isNull(constructRegex(pattern, true), pattern);
+          });
+        });
+
+        specify('should accept plain and non-capturing groups', function () {
+          assert.isTrue(constructRegex('(a)(?:b)', true).test('ab'));
+        });
+      });
+
+      context('given named backreference', function () {
+        specify('should reject the pattern', function () {
+          assert.isNull(constructRegex('(a)\\k<a>', true));
+        });
+      });
+
+      context('given group syntax inside character class', function () {
+        specify('should treat it as literal characters', function () {
+          assert.isTrue(constructRegex('[(?=]', true).test('='));
+          assert.isTrue(constructRegex('[a(?<b]', true).test('<'));
+          assert.isTrue(constructRegex('[)]', true).test(')'));
+        });
+      });
+
+      context('given escaped hyphen', function () {
+        specify('should match a literal hyphen', function () {
+          assert.isTrue(constructRegex('a\\-b', true).test('a-b'));
+          assert.isTrue(constructRegex('[a\\-c]', true).test('-'));
+          assert.isFalse(constructRegex('[a\\-c]', true).test('b'));
+        });
+      });
+
+      context('given unclosed character class', function () {
+        specify('should reject the pattern', function () {
+          assert.isNull(constructRegex('[a', true));
+        });
       });
     });
   });
