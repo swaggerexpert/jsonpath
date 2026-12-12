@@ -38,6 +38,15 @@ const check = (label, JSONPath, run = (fn) => fn(JSONPath)) => {
     run((J) => J.evaluate({ a: [1, 2] }, '$.a[*]')),
     [1, 2],
   );
+  // match() validates patterns with the I-Regexp grammar, parsed by apg-lite
+  assertJSONEqual(
+    run((J) => J.evaluate(['ab', '1'], '$[?match(@, "[a-z]+")]')),
+    ['ab'],
+  );
+  assertJSONEqual(
+    run((J) => J.evaluate(['ab', '1'], '$[?match(@, "\\\\d")]')),
+    [],
+  );
 
   errorNames.forEach((errorName) => {
     assert.strictEqual(JSONPath[errorName].name, errorName);
