@@ -51,6 +51,7 @@ executing all queries without errors.
     - [Evaluation](#evaluation)
       - [Collecting normalized paths](#collecting-normalized-paths)
       - [Built-in functions](#built-in-functions)
+      - [Regular expressions](#regular-expressions)
       - [Custom functions](#custom-functions)
       - [Evaluation realms](#evaluation-realms)
     - [Errors](#errors)
@@ -413,6 +414,48 @@ const value = { items: ['short', 'very long string', 'medium'] };
 evaluate(value, '$.items[?length(@) > 5]'); // => ['very long string', 'medium']
 evaluate(value, '$.items[?match(@, "^v.*")]'); // => ['very long string']
 ```
+
+##### Regular expressions
+
+`match()` and `search()` run [I-Regexp](https://www.rfc-editor.org/rfc/rfc9485) patterns on the JavaScript `RegExp`
+engine, a backtracking engine. Valid I-Regexp patterns with nested quantifiers, such as `(a+)+`, can take time
+exponential in the length of the tested string, and nothing limits that time. This is the risk described in
+[RFC 9535 Section 4.1](https://www.rfc-editor.org/rfc/rfc9535#section-4.1).
+
+Evaluating patterns from untrusted sources, either in the JSONPath expression or read from the document
+(e.g. `$[?match(@.value, @.pattern)]`), can therefore block the process. In that case, run the evaluation
+with a time limit (e.g. in a worker thread), or override `match` and `search` via the [`functions`](#custom-functions)
+option with a linear-time engine such as [RE2](https://github.com/uhop/node-re2):
+
+```js
+import RE2 from 're2';
+import { evaluate, functions } from '@swaggerexpert/jsonpath';
+
+const search = (realm, value, pattern) => {
+  const string = realm.getString(value);
+  const regex = realm.getString(pattern);
+  if (string === undefined || regex === undefined) return false;
+  try {
+    return new RE2(regex, 'u').test(string);
+  } catch {
+    return false; // invalid pattern
+  }
+};
+search.signature = functions.search.signature;
+
+evaluate(value, '$[?search(@.value, @.pattern)]', { functions: { ...functions, search } });
+```
+
+Note that such an override uses the syntax and semantics of the chosen engine instead of I-Regexp
+(e.g. `.` matching line terminators), and an override of `match` must anchor the pattern itself.
+
+Compiled patterns are cached; the cache holds at most 1000 patterns and does not keep patterns longer than 1000 characters.
+
+`match()` and `search()` do not validate patterns against the full I-Regexp grammar
+([RFC 9485 Section 3.1](https://www.rfc-editor.org/rfc/rfc9485#section-3.1)). They reject backreferences,
+lookaround assertions, named groups, inline modifiers and word boundaries, and pass any other pattern,
+including ECMAScript-only syntax such as `\d`, to the `RegExp` engine. Such patterns are not portable to other
+RFC 9535 implementations. See [#204](https://github.com/swaggerexpert/jsonpath/issues/204).
 
 ##### Custom functions
 
