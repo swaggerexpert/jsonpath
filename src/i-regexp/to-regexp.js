@@ -126,3 +126,19 @@ export const constructRegex = (pattern, anchor = false) => {
 
   return cacheRegex(pattern, cacheKey, regex);
 };
+
+/**
+ * Convert an I-Regexp pattern to an ECMAScript RegExp (RFC 9485 Section 5.3).
+ * Returns a new RegExp on every call, so callers cannot affect the cached instances.
+ *
+ * @param {string} pattern - I-Regexp pattern
+ * @param {object} [options]
+ * @param {boolean} [options.anchor=false] - If true, the RegExp matches the entire string
+ * @returns {RegExp | null} - RegExp or null if pattern is not a valid I-Regexp
+ */
+export const toRegExp = (pattern, { anchor = false } = {}) => {
+  if (typeof pattern !== 'string') return null;
+
+  const regex = constructRegex(pattern, anchor);
+  return regex === null ? null : new RegExp(regex.source, regex.flags);
+};

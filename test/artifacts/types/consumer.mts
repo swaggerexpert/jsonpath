@@ -40,3 +40,11 @@ const typedParse = parse('$[?untyped(@.a)]', { functions: registry });
 const typedTranslator: ASTTranslator = new ASTTranslator({ functions: registry });
 
 export { typedValues, wellTyped, typedParse, typedTranslator };
+
+// I-Regexp validation and conversion
+import { IRegexp } from '@swaggerexpert/jsonpath';
+
+const isIRegexp: boolean = IRegexp.test('[0-9]+');
+const regExp: RegExp | null = IRegexp.toRegExp('a.b', { anchor: true });
+
+export { isIRegexp, regExp };

@@ -11,6 +11,8 @@ export { default as test } from './test/index.js';
 
 export * as NormalizedPath from './normalized-path.js';
 
+export * as IRegexp from './i-regexp/index.js';
+
 export { default as evaluate } from './evaluate/index.js';
 export * as functions from './evaluate/functions/index.js';
 export { default as EvaluationRealm } from './evaluate/realms/EvaluationRealm.js';

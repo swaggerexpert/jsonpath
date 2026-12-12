@@ -306,6 +306,31 @@ export namespace NormalizedPath {
 }
 
 /**
+ * I-Regexp (RFC 9485), the regular expression format of match() and search()
+ */
+export namespace IRegexp {
+  /**
+   * Tests if a string is a valid I-Regexp: it conforms to the I-Regexp syntax
+   * and converts to an ECMAScript RegExp.
+   */
+  function test(pattern: string): boolean;
+
+  /**
+   * Converts an I-Regexp pattern to an ECMAScript RegExp.
+   * Returns null if the pattern is not a valid I-Regexp.
+   */
+  function toRegExp(pattern: string, options?: IRegexpToRegExpOptions): RegExp | null;
+}
+
+export interface IRegexpToRegExpOptions {
+  /**
+   * Match the entire string, as match() does, instead of a substring, as search() does.
+   * Defaults to false.
+   */
+  readonly anchor?: boolean;
+}
+
+/**
  * Evaluation
  */
 export function evaluate<T = unknown>(data: unknown, expression: string, options?: EvaluateOptions): T[];

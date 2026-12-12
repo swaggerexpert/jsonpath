@@ -48,6 +48,7 @@ executing all queries without errors.
       - [Tracing](#tracing)
     - [Validation](#validation)
     - [Normalized paths](#normalized-paths-1)
+    - [I-Regexp](#i-regexp)
     - [Evaluation](#evaluation)
       - [Collecting normalized paths](#collecting-normalized-paths)
       - [Built-in functions](#built-in-functions)
@@ -355,6 +356,40 @@ NormalizedPath.escape('back\\slash'); // => "back\\\\slash"
 NormalizedPath.escape('line\nfeed'); // => "line\\nfeed"
 ```
 
+#### I-Regexp
+
+The `IRegexp` namespace provides utilities for working with [I-Regexp](https://www.rfc-editor.org/rfc/rfc9485),
+the regular expression format of the `match()` and `search()` functions.
+
+##### IRegexp.test
+
+Tests if a string is a valid I-Regexp: it conforms to the [I-Regexp syntax](https://www.rfc-editor.org/rfc/rfc9485#section-3)
+and converts to an ECMAScript `RegExp`, so `match()` and `search()` can use it.
+
+```js
+import { IRegexp } from '@swaggerexpert/jsonpath';
+
+IRegexp.test('[0-9]+'); // => true
+IRegexp.test('\\p{Lu}.*'); // => true
+IRegexp.test('\\d+'); // => false (multi-character escape)
+IRegexp.test('(?:ab)+'); // => false (non-capturing group)
+IRegexp.test('[z-a]'); // => false (out of order range)
+```
+
+##### IRegexp.toRegExp
+
+Converts an I-Regexp pattern to an ECMAScript `RegExp`, as described in [RFC 9485 Section 5.3](https://www.rfc-editor.org/rfc/rfc9485#section-5.3).
+With the `anchor` option, the `RegExp` matches the entire string, as `match()` does; without it, a substring, as `search()` does.
+Returns `null` if the pattern is not a valid I-Regexp.
+
+```js
+import { IRegexp } from '@swaggerexpert/jsonpath';
+
+IRegexp.toRegExp('a.b'); // => /a[^\n\r]b/u
+IRegexp.toRegExp('a.b', { anchor: true }); // => /^(?:a[^\n\r]b)$/u
+IRegexp.toRegExp('\\d'); // => null
+```
+
 #### Evaluation
 
 Evaluation is the process of applying a JSONPath expression against a JSON value to produce a nodelist (array of matched values).
@@ -437,25 +472,31 @@ option with a linear-time engine such as [RE2](https://github.com/uhop/node-re2)
 
 ```js
 import RE2 from 're2';
-import { evaluate, functions } from '@swaggerexpert/jsonpath';
+import { evaluate, functions, IRegexp } from '@swaggerexpert/jsonpath';
 
-const search = (realm, value, pattern) => {
+const toRE2 = (realm, value, pattern, anchor) => {
   const string = realm.getString(value);
-  const regex = realm.getString(pattern);
-  if (string === undefined || regex === undefined) return false;
+  const regex = IRegexp.toRegExp(realm.getString(pattern), { anchor });
+  if (string === undefined || regex === null) return false;
   try {
-    return new RE2(regex, 'u').test(string);
+    return new RE2(regex).test(string);
   } catch {
-    return false; // invalid pattern
+    return false; // RE2 limits, e.g. repetition counts over 1000 like a{1001}
   }
 };
+
+const match = (realm, value, pattern) => toRE2(realm, value, pattern, true);
+match.signature = functions.match.signature;
+
+const search = (realm, value, pattern) => toRE2(realm, value, pattern, false);
 search.signature = functions.search.signature;
 
-evaluate(value, '$[?search(@.value, @.pattern)]', { functions: { ...functions, search } });
+evaluate(value, '$[?match(@.value, @.pattern)]', { functions: { ...functions, match, search } });
 ```
 
-Note that such an override uses the syntax and semantics of the chosen engine instead of I-Regexp
-(e.g. `.` matching line terminators), and an override of `match` must anchor the pattern itself.
+[`IRegexp.toRegExp`](#iregexptoregexp) validates the pattern and converts it as the built-in functions do,
+so the override keeps I-Regexp syntax and semantics, while RE2 matches in linear time. RE2 rejects some valid
+patterns it cannot run in bounded memory, such as large repetition counts; the override treats them as not matching.
 
 ##### Custom functions
 
