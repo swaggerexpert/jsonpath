@@ -9,7 +9,8 @@ If you believe you've found an exploitable security issue in @swaggerexpert/json
 | ^1.0.0  | :x:                |
 | ^2.0.0  | :x:                |
 | ^3.0.0  | :x:                |
-| ^4.0.0  | :white_check_mark: |
+| ^4.0.0  | :x:                |
+| ^5.0.0  | :white_check_mark: |
 
 ## Reporting a Vulnerability
 
