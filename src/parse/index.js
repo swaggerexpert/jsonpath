@@ -1,6 +1,7 @@
 import { Parser, Stats } from 'apg-lite';
 
 import Trace from './trace/Trace.js';
+import memoize from './memoize.js';
 
 import Grammar from '../grammar.js';
 import ASTTranslator from './translators/ASTTranslator/index.js';
@@ -31,11 +32,17 @@ const parse = (
     if (trace) parser.trace = new Trace();
 
     const startRule = normalized ? 'normalized-path' : 'jsonpath-query';
-    const result = parser.parse(grammar, startRule, jsonPath);
+    const pushRecords = memoize(parser);
+    let result;
+    try {
+      result = parser.parse(grammar, startRule, jsonPath);
+    } finally {
+      pushRecords();
+    }
 
     return {
       result,
-      tree: result.success && translator ? parser.ast.getTree() : undefined,
+      tree: result.success && translator ? translator.getTree() : undefined,
       stats: parser.stats,
       trace: parser.trace,
     };
