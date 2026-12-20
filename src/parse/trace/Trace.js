@@ -1,6 +1,7 @@
 import { Parser, Trace as BaseTrace, identifiers } from 'apg-lite';
 
 import Expectations from './Expectations.js';
+import memoize from '../memoize.js';
 
 const terminalOperators = [identifiers.TLS, identifiers.TBS, identifiers.TRG];
 
@@ -137,6 +138,7 @@ const failuresAtEnd = (recorder) => {
   source += String.fromCodePoint(SENTINEL);
 
   parser.trace = sentinelRecorder;
+  memoize(parser);
   parser.parse({ rules, udts }, startRule, source);
 
   return failuresAt(sentinelRecorder, chars.length);
