@@ -9,13 +9,17 @@
  * @see https://www.rfc-editor.org/rfc/rfc9535
  */
 
-import parse from '../parse/index.js';
+import { parseWith } from '../parse/index.js';
+import { ExpectationsTrace } from '../parse/trace/Trace.js';
 import * as NormalizedPath from '../normalized-path.js';
 import visitSegment from './visitors/segment.js';
 import JSONEvaluationRealm from './realms/json/index.js';
 import JSONPathParseError from '../errors/JSONPathParseError.js';
 import JSONPathEvaluateError from '../errors/JSONPathEvaluateError.js';
 import * as defaultFunctions from './functions/index.js';
+
+// The thrown error reports expectations, never the trace: skip the textual trace.
+const parse = (jsonPath, options) => parseWith(ExpectationsTrace, jsonPath, options);
 
 /**
  * @typedef {Object} EvaluateOptions

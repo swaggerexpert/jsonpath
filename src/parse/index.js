@@ -10,7 +10,12 @@ import { FunctionSignatureError } from '../evaluate/utils/function-signature.js'
 
 const grammar = new Grammar();
 
-const parse = (
+/**
+ * Parses, tracing with an instance of the given class when the trace option is set.
+ * Internal: evaluate traces with ExpectationsTrace, which skips the textual trace.
+ */
+export const parseWith = (
+  TraceClass,
   jsonPath,
   {
     normalized = false,
@@ -29,7 +34,7 @@ const parse = (
 
     if (translator) parser.ast = translator;
     if (stats) parser.stats = new Stats();
-    if (trace) parser.trace = new Trace();
+    if (trace) parser.trace = new TraceClass();
 
     const startRule = normalized ? 'normalized-path' : 'jsonpath-query';
     const pushRecords = memoize(parser);
@@ -61,5 +66,7 @@ const parse = (
     });
   }
 };
+
+const parse = (jsonPath, options) => parseWith(Trace, jsonPath, options);
 
 export default parse;

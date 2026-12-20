@@ -39,7 +39,11 @@ describe('parse', function () {
     });
 
     specify('should throw for unclosed nested function calls in evaluate', function () {
-      assert.throws(() => evaluate({}, `$[?${'length('.repeat(DEPTH)}`), JSONPathParseError);
+      assert.throws(
+        () => evaluate({}, `$[?${'length('.repeat(DEPTH)}`),
+        JSONPathParseError,
+        /expected .*"\)"/,
+      );
     });
 
     specify('should parse nested function calls without translator', function () {
