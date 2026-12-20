@@ -3,6 +3,8 @@ import { assert } from 'chai';
 import { Parser } from 'apg-lite';
 
 import { parse, Grammar, Trace } from '../../src/index.js';
+import { parseWith } from '../../src/parse/index.js';
+import { ExpectationsTrace } from '../../src/parse/trace/Trace.js';
 
 describe('parse', function () {
   context('trace', function () {
@@ -165,6 +167,28 @@ describe('parse', function () {
 
         assert.isTrue(result.success);
         assert.lengthOf(Array.from(trace.inferExpectations()), 0, jsonPath);
+      });
+    });
+
+    context('given ExpectationsTrace', function () {
+      ['$', '$[', '$.a[?@.b ==', "$['a", '$[?length(length(', '$[1:2:', '$..'].forEach(
+        (jsonPath) => {
+          specify(`should infer the expectations of Trace for ${jsonPath}`, function () {
+            const { trace } = parseWith(ExpectationsTrace, jsonPath, { trace: true });
+            const { trace: expected } = parse(jsonPath, { trace: true });
+
+            assert.deepEqual(
+              Array.from(trace.inferExpectations()),
+              Array.from(expected.inferExpectations()),
+            );
+          });
+        },
+      );
+
+      specify('should not build the textual trace', function () {
+        const { trace } = parseWith(ExpectationsTrace, '$', { trace: true });
+
+        assert.notProperty(trace, 'displayTrace');
       });
     });
   });

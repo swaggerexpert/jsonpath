@@ -144,6 +144,35 @@ const failuresAtEnd = (recorder) => {
   return failuresAt(sentinelRecorder, chars.length);
 };
 
+// see Trace.inferExpectations
+const inferExpectations = (recorder) => {
+  if (recorder.expectations === undefined) {
+    recorder.expectations = [];
+
+    if (recorder.startRule !== undefined && !succeeded(recorder)) {
+      const { furthestMatchEnd, chars } = recorder;
+      let failures = failuresAt(recorder, furthestMatchEnd);
+
+      // terminals at the end of the source may have been skipped
+      if (furthestMatchEnd === chars.length) {
+        try {
+          failures = failuresAtEnd(recorder);
+        } catch {
+          // e.g. exceeded call stack; keep failures of the traced parsing
+        }
+      }
+
+      recorder.expectations = Array.from(
+        new Set(
+          failures.map(({ operator, matchedLength }) => describeTerminal(operator, matchedLength)),
+        ),
+      );
+    }
+  }
+
+  return Expectations.from(recorder.expectations);
+};
+
 class Trace extends BaseTrace {
   constructor() {
     super();
@@ -175,35 +204,27 @@ class Trace extends BaseTrace {
    * Nothing is expected after a successful parse.
    */
   inferExpectations() {
-    const recorder = recorders.get(this);
+    return inferExpectations(recorders.get(this));
+  }
+}
 
-    if (recorder.expectations === undefined) {
-      recorder.expectations = [];
+/**
+ * Records what inferExpectations needs, without building the textual trace of Trace: building it
+ * takes time quadratic in the nesting depth of the source, as every line is indented by the depth.
+ * Internal: used by evaluate, which reports expectations but never shows the trace.
+ */
+export class ExpectationsTrace {
+  constructor() {
+    const recorder = createRecorder();
 
-      if (recorder.startRule !== undefined && !succeeded(recorder)) {
-        const { furthestMatchEnd, chars } = recorder;
-        let failures = failuresAt(recorder, furthestMatchEnd);
+    recorders.set(this, recorder);
+    this.init = recorder.init;
+    this.down = recorder.down;
+    this.up = recorder.up;
+  }
 
-        // terminals at the end of the source may have been skipped
-        if (furthestMatchEnd === chars.length) {
-          try {
-            failures = failuresAtEnd(recorder);
-          } catch {
-            // e.g. exceeded call stack; keep failures of the traced parsing
-          }
-        }
-
-        recorder.expectations = Array.from(
-          new Set(
-            failures.map(({ operator, matchedLength }) =>
-              describeTerminal(operator, matchedLength),
-            ),
-          ),
-        );
-      }
-    }
-
-    return Expectations.from(recorder.expectations);
+  inferExpectations() {
+    return inferExpectations(recorders.get(this));
   }
 }
 
